@@ -52,6 +52,9 @@ NES_DIR = cores/nes
 NES_OBJS += nes_bit_counter.v nes_driver.v nes_fsm.v nes_notify.v nes_shift_reg.v nes_timer.v perip_nes.v poll_timer.v
 COMM_OBJS += $(addprefix $(NES_DIR)/,$(NES_OBJS))
 
+I2C_DIR  = cores/i2c
+I2C_OBJS = i2c_master_core.v peripheral_i2c.v perip_i2c.v
+COMM_OBJS += $(addprefix $(I2C_DIR)/,$(I2C_OBJS))
 OBJS += $(COMM_OBJS)
 
 FLASH_OBJS  = $(COMM_OBJS)

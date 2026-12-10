@@ -30,8 +30,11 @@ module SOC #(
     // NES
     output       nes_latch,
     output       nes_clock,
-    input        nes_data
-
+    input        nes_data,
+    
+    // I2C EEPROM
+    inout  wire  sda,
+    inout  wire  scl
 );
 
   wire [31:0] mem_addr;
@@ -185,6 +188,21 @@ module SOC #(
       .latch(LATCH),
       .oe(NOE)
   );
+    wire [31:0] i2c_dout;
+
+  perip_i2c i2c_0 (
+      .clk   (clk),
+      .reset (!cpu_resetn),
+      .cs    (cs[7]),
+      .addr  (mem_addr[15:0]),
+      .d_in  (mem_wdata),
+      .rd    (rd),
+      .wr    (wr),
+      .wmask (mem_wmask),
+      .d_out (i2c_dout),
+      .sda   (sda),
+      .scl   (scl)
+  );
 
   // ============== Decodificador de direcciones ==============
   always @* begin
@@ -192,6 +210,7 @@ module SOC #(
     else
       case (mem_addr[31:16])
         16'h0040: cs = 10'b0000100000; // UART
+        16'h0046: cs = 10'b0010000000; // I2C EEPROM
         16'h0047: cs = 10'b0100000000; // HUB75
         16'h0049: cs=  10'b1000000000; // NES
         default:  cs = 10'b0000000001; // RAM
@@ -203,6 +222,7 @@ module SOC #(
   if (flash_sel) mem_rdata = flash_rdata;
   else case (cs)
       10'b0000100000: mem_rdata = uart_dout;
+      10'b0010000000: mem_rdata = i2c_dout;
       10'b1000000000: mem_rdata = nes_dout;
       default:       mem_rdata = RAM_rdata;
     endcase

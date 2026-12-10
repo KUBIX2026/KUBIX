@@ -15,6 +15,7 @@ Base `0x004B0000`, `cs[2]` (`0x004A0000` / `cs[1]` lo usa rxtx_flash, PR #2; `cs
 
 - Solo se decodifica `mem_addr[3:0]`: 0x10–0x1C repiten 0x00–0x0C.
 - Lectura registrada, igual que `perip_ps2.v`.
+- `make sim_sio` funciona con Icarus Verilog 12 y 13. Para Icarus 13 se movieron antes de su primer uso las declaraciones de `wr`/`rd` en `SOC.v` y de `instr`, `funct3IsShift`, `writeBackData` y `LOAD_*` en el CPU (solo declaraciones; la lógica no cambia).
 - El maestro ve el estado del esclavo con un intercambio de retraso, porque el esclavo responde con lo que tenía cargado en TX_DATA.
 - Comandos: `0x01` jugador maestro, `0x02` jugador esclavo, `0x03` pelota, `0xF0` evento, `0xF1` handshake.
 
@@ -92,5 +93,5 @@ En las placas: grabar `sio_test` en la flash de las dos consolas (`make sio_test
 | | LC | RAM | IO | Fmax |
 |---|---|---|---|---|
 | SoC sin SIO | 2133 / 5280 | 28 / 30 | 28 / 39 | 20,2 MHz |
-| SoC maestro | 2430 / 5280 | 28 / 30 | 31 / 39 | 20,0 MHz |
-| SoC esclavo | 2461 / 5280 | 28 / 30 | 31 / 39 | 19,8 MHz |
+| SoC maestro | 2410 / 5280 | 28 / 30 | 31 / 39 | 20,7 MHz |
+| SoC esclavo | 2459 / 5280 | 28 / 30 | 31 / 39 | 20,5 MHz |

@@ -56,6 +56,9 @@ module SOC #(
   wire [31:0] mem_wdata;
   wire [ 3:0] mem_wmask;
   reg  [ 9:0] cs;
+  // wr y rd se declaran antes de los perifericos que los usan (Icarus 13)
+  wire        wr = |mem_wmask;
+  wire        rd = mem_rstrb;
   wire [31:0] nes_dout;
   wire nes_interrupt_request;
   wire [31:0] ps2_dout;
@@ -184,8 +187,6 @@ module SOC #(
 
   wire [31:0] RAM_rdata;
   wire [14:0] ram_word_address = mem_addr[16:2];
-  wire        wr = |mem_wmask;
-  wire        rd = mem_rstrb;
 
 `ifdef ICE_BREAKER
   ice40up5k_spram RAM (

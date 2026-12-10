@@ -60,6 +60,11 @@ PS2_OBJS += Recepcion_verilog/TIMEOUT_PS2.v Recepcion_verilog/controlTIMEOUT_PS2
 PS2_OBJS += IdentificarTrama_verilog/ID_trama.v
 COMM_OBJS += $(addprefix $(PS2_DIR)/,$(PS2_OBJS))
 
+# I2S audio (Equipo I)
+I2S_DIR = cores/i2s
+I2S_OBJS = perip_i2s.v ctrl_i2s.v div_i2s.v fifo_i2s.v shr_i2s.v slot_i2s.v
+COMM_OBJS += $(addprefix $(I2S_DIR)/,$(I2S_OBJS))
+
 OBJS += $(COMM_OBJS)
 
 FLASH_OBJS  = $(COMM_OBJS)

@@ -3,6 +3,7 @@
 
 // Device base addresses (matching RTL SOC.v mem_addr[31:16] decoder)
 #define UART_BASE     0x00400000
+#define I2S_BASE      0x00460000
 #define HUB75_BASE    0x00470000
 #define PS2_BASE      0x00480000
 #define NES_BASE      0x00490000

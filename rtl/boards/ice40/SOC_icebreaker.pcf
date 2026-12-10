@@ -41,3 +41,8 @@ set_io -pullup yes nes_data 25
 # PS2 keyboard (PMOD2) - lineas open-collector, requieren pull-up
 set_io -pullup yes ps2_clk 18
 set_io -pullup yes ps2_dat 19
+
+# I2S audio (MAX98357A) - PMOD2
+set_io i2s_lrclk 21
+set_io i2s_bclk  20
+set_io i2s_sd    23

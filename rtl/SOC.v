@@ -34,7 +34,12 @@ module SOC #(
 
     // PS2 keyboard
     input        ps2_clk,
-    input        ps2_dat
+    input        ps2_dat,
+
+    // I2S audio (MAX98357A)
+    output       i2s_bclk,
+    output       i2s_lrclk,
+    output       i2s_sd
 
 );
 
@@ -48,6 +53,7 @@ module SOC #(
   wire nes_interrupt_request;
   wire [31:0] ps2_dout;
   wire ps2_interrupt_request;
+  wire [31:0] i2s_dout;
 
   // IRQ del CPU: OR de las fuentes de interrupción
   wire cpu_interrupt_request = nes_interrupt_request | ps2_interrupt_request;
@@ -155,6 +161,29 @@ module SOC #(
       .interrupt_request(ps2_interrupt_request)
     );
 
+  // I2S audio (Equipo I). Mapeado en 0x0046 (cs[6]) en este SoC.
+  // FCIA_FPGA = frecuencia real del reloj: 12 MHz icebreaker, 27 MHz Tang Nano.
+  perip_i2s #(
+`ifdef ICE_BREAKER
+      .FCIA_FPGA(12000000),
+`else
+      .FCIA_FPGA(UART_CLK_FREQ),
+`endif
+      .FS_AUDIO(44100)
+    ) i2s_0 (
+      .clk(clk),
+      .rst(!cpu_resetn),
+      .d_in(mem_wdata),
+      .cs(cs[6]),
+      .addr(mem_addr[3:0]),
+      .rd(rd),
+      .wr(wr),
+      .d_out(i2s_dout),
+      .i2s_bclk(i2s_bclk),
+      .i2s_lrclk(i2s_lrclk),
+      .i2s_sd(i2s_sd)
+    );
+
   wire [31:0] RAM_rdata;
   wire [14:0] ram_word_address = mem_addr[16:2];
   wire        wr = |mem_wmask;
@@ -229,6 +258,7 @@ module SOC #(
     else
       case (mem_addr[31:16])
         16'h0040: cs = 10'b0000100000; // UART
+        16'h0046: cs = 10'b0001000000; // I2S  (cs[6])
         16'h0047: cs = 10'b0100000000; // HUB75
         16'h0048: cs = 10'b0000010000; // PS2
         16'h0049: cs=  10'b1000000000; // NES
@@ -241,6 +271,7 @@ module SOC #(
   if (flash_sel) mem_rdata = flash_rdata;
   else case (cs)
       10'b0000100000: mem_rdata = uart_dout;
+      10'b0001000000: mem_rdata = i2s_dout;
       10'b0000010000: mem_rdata = ps2_dout;
       10'b1000000000: mem_rdata = nes_dout;
       default:       mem_rdata = RAM_rdata;

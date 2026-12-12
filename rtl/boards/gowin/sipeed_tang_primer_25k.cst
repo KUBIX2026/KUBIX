@@ -14,3 +14,12 @@ IO_LOC   "interrupt_request" K5;
 IO_PORT  "interrupt_request" IO_TYPE=LVCMOS33 PULL_MODE=DOWN;
 #IO_LOC  "btn_n1" H11;
 #IO_PORT "btn_n1" IO_TYPE=LVCMOS33;
+
+// Multijugador SIO (PMOD de G11/G10/D11). Cable a la otra consola:
+//   SC -> SC,  SO -> SI,  SI <- SO,  GND - GND
+IO_LOC   "sio_sc" G11;
+IO_PORT  "sio_sc" IO_TYPE=LVCMOS33 PULL_MODE=UP DRIVE=4;
+IO_LOC   "sio_so" G10;
+IO_PORT  "sio_so" IO_TYPE=LVCMOS33 DRIVE=4;
+IO_LOC   "sio_si" D11;
+IO_PORT  "sio_si" IO_TYPE=LVCMOS33 PULL_MODE=UP;

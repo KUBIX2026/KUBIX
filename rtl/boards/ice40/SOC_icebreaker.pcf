@@ -41,3 +41,9 @@ set_io -pullup yes nes_data 25
 # PS2 keyboard (PMOD2) - lineas open-collector, requieren pull-up
 set_io -pullup yes ps2_clk 18
 set_io -pullup yes ps2_dat 19
+
+# Multijugador SIO (PMOD2: P2_3, P2_8, P2_9). Cable a la otra consola:
+#   SC -> SC,  SO -> SI,  SI <- SO,  GND - GND
+set_io -pullup yes sio_sc 21
+set_io sio_so 23
+set_io -pullup yes sio_si 20

@@ -77,6 +77,7 @@ SECTIONS {
         *(.rodata*)             /* .rodata* sections (constants, strings, etc.) */
         *(.srodata)             /* .rodata sections (constants, strings, etc.) */
         *(.srodata*)            /* .rodata* sections (constants, strings, etc.) */
+        . = ALIGN(4);           /* _sidata alineado: crt0 copia .data de a palabras */
         _etext = .;             /* define a global symbol at end of code */
         _sidata = _etext;       /* This is used by the startup in order to initialize the .data section */
     } >FLASH

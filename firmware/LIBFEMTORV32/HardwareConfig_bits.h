@@ -6,6 +6,7 @@
 #define HUB75_BASE    0x00470000
 #define PS2_BASE      0x00480000
 #define NES_BASE      0x00490000
+#define SIO_BASE      0x004B0000
 
 // UART register offsets (matching peripheral_uart.v addr[4:0])
 #define UART_DATA_OFFSET  0x08
@@ -34,6 +35,12 @@
 
 // NES register offset (matching perip_nes.v addr[4:0])
 #define NES_DATA_OFFSET   0x10   // buttons_q: estado de botones [7:0]
+
+// SIO multijugador (matching perip_sio.v addr[4:0])
+#define SIO_CTRL_OFFSET    0x00   // W: [0] START, [1] ACK_RX, [2] CLR_ERR (pulsos)
+#define SIO_STATUS_OFFSET  0x04   // R: [0] BUSY, [1] RX_PENDING, [2] OVERRUN, [3] FRAME_ERR, [4] TIMEOUT, [5] MASTER
+#define SIO_TX_OFFSET      0x08   // R/W: [23:16] CMD, [15:8] DATO1, [7:0] DATO2
+#define SIO_RX_OFFSET      0x0C   // R: [31:24] 0xAA, [23:16] CMD, [15:8] DATO1, [7:0] DATO2
 
 // MAPPED SPI FLASH base address
 #define MAPPED_SPI_FLASH_BASE 0x00800000

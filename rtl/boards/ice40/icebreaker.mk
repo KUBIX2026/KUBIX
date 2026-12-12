@@ -1,7 +1,10 @@
 ##########################
 #    ICEBREAKER
 ##########################
-YOSYS_ICEBREAKER_OPT ?= -DICE_BREAKER -q -p 'verilog_defaults -push; verilog_defaults -add -defer; read_verilog $(OBJS); verilog_defaults -pop; attrmap -tocase keep -imap keep="true" keep=1 -imap keep="false" keep=0 -remove keep=0; synth_ice40 -dsp -top $(TOP); write_json $(TOP).json'
+# Multijugador SIO: SIO_ROL=maestro (por defecto) o SIO_ROL=esclavo
+SIO_ROL ?= maestro
+SIO_DEF  = $(if $(filter esclavo,$(SIO_ROL)),-DSIO_ESCLAVO,)
+YOSYS_ICEBREAKER_OPT ?= -DICE_BREAKER $(SIO_DEF) -q -p 'verilog_defaults -push; verilog_defaults -add -defer; read_verilog $(OBJS); verilog_defaults -pop; attrmap -tocase keep -imap keep="true" keep=1 -imap keep="false" keep=0 -remove keep=0; synth_ice40 -dsp -top $(TOP); write_json $(TOP).json'
 NEXTPNR_ICEBREAKER_OPT ?= --json $(TOP).json --pcf boards/ice40/SOC_icebreaker.pcf --asc icebreaker.asc --up5k --package sg48 --timing-allow-fail --seed 1
 
 ICEBREAKER: ICEBREAKER.synth ICEBREAKER.prog

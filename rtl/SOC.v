@@ -36,6 +36,10 @@ module SOC #(
     input        ps2_clk,
     input        ps2_dat,
 
+    // PS2 mouse
+    input        ps2_clk_m,
+    input        ps2_dat_m,
+
     // I2C
     inout        i2c_scl,
     inout        i2c_sda,
@@ -58,9 +62,11 @@ module SOC #(
   wire nes_interrupt_request;
   wire [31:0] ps2_dout;
   wire ps2_interrupt_request;
+  wire [31:0] ps2_dout_m;
+  wire ps2_interrupt_request_mouse;
 
   // IRQ del CPU: OR de las fuentes de interrupción
-  wire cpu_interrupt_request = nes_interrupt_request | ps2_interrupt_request;
+  wire cpu_interrupt_request = nes_interrupt_request | ps2_interrupt_request | ps2_interrupt_request_mouse;
 
   // ============== Power-on reset ==============
   // Keep the CPU and peripherals in reset for a few cycles after the FPGA is
@@ -160,6 +166,24 @@ module SOC #(
       .clk_ps2(ps2_clk),
       .interrupt_request(ps2_interrupt_request)
     );
+
+      peripheral_ps2_mouse_mmio #(
+      ) ps2_mouse (
+      .clk(clk),
+      .reset(!cpu_resetn),
+      .wmask(mem_wmask),
+      .d_in(mem_wdata[15:0]),
+      .cs(cs[7]),
+      .addr(mem_addr[4:0]),
+      .rd(rd),
+      .wr(wr),
+      .d_out(ps2_dout_m),
+      .data_ps2(ps2_dat_m),
+      .clk_ps2(ps2_clk_m),
+      .done(ps2_interrupt_request_mouse)
+    );
+
+
 
   // I2C (cs[3], 0x0045). Antes compartia 0x0046 con I2S; reubicado para que
   // ambos coexistan en la Tang Nano.

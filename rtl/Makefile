@@ -70,10 +70,22 @@ MOUSE_DIR = cores/ps2_mouse
 MOUSE_CORE_SOURCES = $(sort $(wildcard $(MOUSE_DIR)/TOP/*.v $(MOUSE_DIR)/TOP/*/*.v))
 MOUSE_GENERATED_RTL = $(BUILD_DIR)/ps2_mouse/mouse_rtl.v
 MOUSE_OBJS = $(MOUSE_GENERATED_RTL) $(MOUSE_DIR)/peripheral_ps2_mouse_mmio.v
-COMM_OBJS += $(MOUSE_OBJS)
+# PS/2 mouse: espacio de memoria reservado en SOC.v (0x0044), periferico NO
+# instanciado todavia. No se anade a COMM_OBJS; se deja la definicion de las
+# fuentes para cuando se reintegre.
+
+# I2C e I2S van siempre en el SoC (direcciones 0x0045 y 0x0046).
+COMM_OBJS += cores/I2C/perip_i2c.v cores/I2C/peripheral_i2c.v cores/I2C/i2c_master_core.v
+I2S_OBJS = perip_i2s.v ctrl_i2s.v div_i2s.v fifo_i2s.v shr_i2s.v slot_i2s.v
+COMM_OBJS += $(addprefix cores/i2s/,$(I2S_OBJS))
 
 $(MOUSE_GENERATED_RTL): $(MOUSE_CORE_SOURCES) $(MOUSE_DIR)/peripheral_ps2_mouse.v $(MOUSE_DIR)/prepare_soc_sources.py
 	python3 $(MOUSE_DIR)/prepare_soc_sources.py $@
+
+# ---- MAX7219 ---------------------------------------------------------------
+MAX7219_DIR = cores/max7219
+MAX7219_OBJS = TX_SPI.v SECUENCIADOR.v BIT_TICK_GEN.v peripheral_max7219.v
+COMM_OBJS += $(addprefix $(MAX7219_DIR)/,$(MAX7219_OBJS))
 
 OBJS += $(COMM_OBJS)
 

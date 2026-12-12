@@ -1,0 +1,8 @@
+# PMOD2 P2_9 y P2_3. Mantener pull-ups externos a 3.3 V.
+set_io -pullup yes i2c_scl 20
+set_io -pullup yes i2c_sda 21
+
+# NES
+set_io nes_latch  27
+set_io nes_clock  26
+set_io -pullup yes nes_data 25

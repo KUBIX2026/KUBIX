@@ -452,6 +452,38 @@ Después, desde `rtl/`, ejecuta el objetivo de la placa correspondiente
 - Objetivos de programa: `firmware/PROGRAMS/Makefile`.
 - Enlazadores: `firmware/CRT/baremetal.ld`, `firmware/CRT/spiflash_*.ld`.
 
+### EEPROM AT24C256 en iCEBreaker
+
+Desde la raíz, `make -C rtl ICEBREAKER.all` sintetiza y programa el SoC y
+graba el firmware de juegos en la flash SPI a partir de `0x20000`.
+Para compilar sin programar, usa `make -C rtl ICEBREAKER.synth` y
+`make -C firmware/PROGRAMS BOARD=icebreaker main.spiflash.bin`.
+
+El maestro I²C ocupa la dirección base `0x00460000`. El archivo
+`rtl/boards/ice40/i2c.pcf` asigna SCL a P2_9 (20) y SDA a P2_3 (21).
+Usa pull-ups externos a 3,3 V y una tierra común. La biblioteca
+`firmware/PROGRAMS/include/i2_eeprom.h` usa la dirección de 7 bits
+`0x50` por defecto. El menú inicializa el controlador a 12 MHz con
+SCL nominal de 25 kHz. El arranque conserva el contenido de la EEPROM.
+
+### Audio I²S en iCEBreaker
+
+I²S comparte la dirección base con I²C y los pines con el mando NES.
+Desconecta el mando antes de conectar el MAX98357A. Usa BCLK en P2_2
+(25), LRC en P2_1 (27) y DIN en P2_7 (26). El perfil de audio desactiva
+el mando NES. El teclado PS/2 permanece disponible en ambos perfiles.
+
+Compila con `make -C rtl ICEBREAKER.synth ICEBREAKER_PMOD=i2s`.
+Para programar la placa y el firmware, usa `make -C rtl ICEBREAKER.all ICEBREAKER_PMOD=i2s`.
+El controlador de audio se incluye en `libfemtorv32.a`. Actualiza la biblioteca
+con `make -C firmware/LIBFEMTORV32 libfemtorv32.a` e incluye `i2s/i2s.h`
+en la aplicación. Configura el divisor con `i2s_config`, carga muestras de
+8 bits en la FIFO y activa la reproducción con `i2s_start`. El perfil habilita
+el periférico. El menú de juegos no genera sonido por sí solo.
+
+Para volver al perfil I²C con NES, desconecta el amplificador y ejecuta
+`make -C rtl ICEBREAKER.all`.
+
 ### Mouse PS/2 en KUBIX
 
 El mouse usa la base MMIO `0x00440000`. El teclado usa `0x00480000`

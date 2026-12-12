@@ -7,3 +7,10 @@ all:
 
 everything: $(ALL_PROGRAMS)
 
+ifeq ($(BOARD),icebreaker)
+ICEBREAKER_PMOD ?= i2c
+ifeq ($(ICEBREAKER_PMOD),i2c)
+main.o: RVCFLAGS += -DICEBREAKER_I2C
+main.o: include/i2_eeprom.h ../LIBFEMTORV32/HardwareConfig_bits.h
+endif
+endif

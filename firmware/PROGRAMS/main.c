@@ -11,6 +11,9 @@
 #include "include/hub75.h"
 #include "tetris_assets.h"
 #include <stdint.h>
+#ifdef ICEBREAKER_I2C
+#include "include/i2_eeprom.h"
+#endif
 
 #define GAMES_COUNT 6
 #define BTN_COUNT 8
@@ -351,15 +354,16 @@ void render(void) {
 }
 
 int main(void) {
+#ifdef ICEBREAKER_I2C
+  i2c_init(12000000u);
+#endif
   asm volatile("csrw mtvec, %0" ::"r"(isr));
   asm volatile("csrsi mstatus, 8");
 
   clearLayers();
   render();
 
-  static uint32_t next_dbg = 0;
   for (;;) {
-printf("%d", 2);
     int key = key_pop();
     if (key) {
       handle_key(key);

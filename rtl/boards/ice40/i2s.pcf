@@ -1,0 +1,4 @@
+# MAX98357A en PMOD2. BCLK=P2_2, LRC=P2_1, DIN=P2_7.
+set_io i2s_bclk  25
+set_io i2s_lrclk 27
+set_io i2s_sd    26

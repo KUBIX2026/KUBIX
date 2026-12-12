@@ -7,7 +7,7 @@
 //   clk_ps2    : linea CLK del teclado.
 //   out_RX     : bit 0=A, 1=B, 2=Select, 3=Start, 4=Up, 5=Down,
 //                6=Left, 7=Right. 1=presionado, 0=soltado.
-//   count_done : IRQ del periferico al RISC-V. Activa durante 30 ciclos con out_RX estable.
+//   count_done : IRQ del periferico al RISC-V. Pulso de un ciclo con out_RX estable.
 //
 //   AV         : ciclos de clk por periodo del reloj PS/2 mas lento
 //                (timeout de trama = 12*AV). 27 MHz y 10 kHz -> 2700.
@@ -35,7 +35,7 @@ module PS2_FLUJO #( parameter AV = 2700, parameter REPEAT_CYCLES = AV * 1000 ) (
   wire wr_out;
   wire clean;
 
-  // Un aviso por el estado completo del mando cada 100 ms a 27 MHz.
+  // Un aviso por cada intervalo REPEAT_CYCLES con teclas activas.
   // Las pulsaciones y sueltas reales tienen prioridad al iniciar un aviso.
   localparam REPEAT_WIDTH = REPEAT_CYCLES > 1 ? $clog2(REPEAT_CYCLES) : 1;
   reg [REPEAT_WIDTH-1:0] repeat_count;
@@ -54,13 +54,13 @@ module PS2_FLUJO #( parameter AV = 2700, parameter REPEAT_CYCLES = AV * 1000 ) (
         repeat_count <= repeat_count + 1'b1;
       else if (!repeat_irq && !frame_irq) begin
         repeat_count <= 0;
-        repeat_left <= 5'd30;
+        repeat_left <= 5'd5;
       end
     end
   end
 
   // count_done hacia la CPU debe ser UN pulso de 1 ciclo por aviso. Las
-  // senales internas frame_irq/repeat_irq permanecen altas ~30 ciclos (el
+  // senales internas frame_irq y repeat_irq duran 30 y 5 ciclos (el
   // control las usa para su temporizado), pero si count_done se expusiera
   // como ese nivel, la CPU re-entraria a la ISR en cada ciclo que la linea
   // siga alta (tras MRET re-acepta la IRQ) -> multiples inputs por un solo

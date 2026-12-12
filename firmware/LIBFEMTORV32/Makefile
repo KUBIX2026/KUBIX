@@ -8,7 +8,7 @@ OBJECTS= femtorv32.o uart.o \
 all: $(RVGCC) libfemtorv32.a
 
 libfemtorv32.a: $(OBJECTS)
-	$(RVAR) cq libfemtorv32.a $(OBJECTS)
+	$(RVAR) rcs libfemtorv32.a $(OBJECTS)
 	$(RVRANLIB) libfemtorv32.a
 
 ps2_mouse.o: ps2_mouse.h HardwareConfig_bits.h

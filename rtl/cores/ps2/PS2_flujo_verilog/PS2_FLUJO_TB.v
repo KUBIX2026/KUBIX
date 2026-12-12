@@ -98,7 +98,7 @@ module PS2_FLUJO_TB;
     end
   endtask
 
-  // Monitor: el nivel interno de IRQ (frame/repeat) dura 30 ciclos, count_done
+  // Monitor: el nivel interno de IRQ de trama dura 30 ciclos, count_done
   // es su pulso de 1 ciclo, F0 se conserva y CLEAN limpia F0, E0, done_t.
   wire F0 = uut.u_datapath.F0;
   wire E0 = uut.u_datapath.E0;

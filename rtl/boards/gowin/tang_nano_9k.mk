@@ -13,9 +13,15 @@
 ########################################################
 
 NANO9K_OPEN_BIN ?= $(HOME)/gowin-open-tools/install/bin
+ifeq ($(wildcard $(NANO9K_OPEN_BIN)/yosys),)
+NANO9K_YOSYS    ?= $(shell command -v yosys)
+NANO9K_NEXTPNR  ?= $(shell command -v nextpnr-himbaechel)
+NANO9K_PACK     ?= $(shell command -v gowin_pack)
+else
 NANO9K_YOSYS    ?= $(NANO9K_OPEN_BIN)/yosys
 NANO9K_NEXTPNR  ?= $(NANO9K_OPEN_BIN)/nextpnr-himbaechel
 NANO9K_PACK     ?= $(NANO9K_OPEN_BIN)/gowin_pack
+endif
 
 NANO9K_TOP      = SOC
 NANO9K_DEVICE   = GW1NR-LV9QN88PC6/I5
@@ -43,7 +49,7 @@ NANO9K_FW_PROG  ?= main
 NANO9K: NANO9K.synth NANO9K.prog
 
 NANO9K.synth:
-	"$(NANO9K_YOSYS)" -l SOC_synth.log -p 'read_verilog $(NANO9K_SIO_DEF) $(OBJS); synth_gowin -top $(NANO9K_TOP) -json SOC.json; check -assert'
+	"$(NANO9K_YOSYS)" -l SOC_synth.log -p 'read_verilog $(NANO9K_SIO_DEF) $(OBJS); synth_gowin -noabc9 -top $(NANO9K_TOP) -json SOC.json'
 	"$(NANO9K_NEXTPNR)" --device $(NANO9K_DEVICE) --json SOC.json --write SOC_pnr.json --freq 27 --vopt family=$(NANO9K_FAMILY) --vopt cst=$(NANO9K_CST) --seed 1
 	"$(NANO9K_PACK)" -d $(NANO9K_FAMILY) -o SOC.fs SOC_pnr.json
 

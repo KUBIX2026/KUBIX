@@ -43,14 +43,24 @@ module SOC #(
     input        ps2_clk,
     input        ps2_dat,
 
+    // I2C
+    inout        i2c_scl,
+    inout        i2c_sda,
+
+    // I2S audio (MAX98357A)
+    output       i2s_bclk,
+    output       i2s_lrclk,
+    output       i2s_sd,
+
+    // MAX7219 auxiliary LED matrix
+    output       MAX7219_DIN,
+    output       MAX7219_CLK,
+    output       MAX7219_CS,
+
     // Multijugador SIO (cable hacia la otra consola)
     inout        sio_sc,    // reloj: sale en el maestro, entra en el esclavo
     output       sio_so,    // datos hacia la otra consola
-    input        sio_si,    // datos desde la otra consola
-
-    // PS2 mouse (open drain)
-    inout        ps2_clk_m,
-    inout        ps2_dat_m
+    input        sio_si     // datos desde la otra consola
 );
 
   wire [31:0] mem_addr;
@@ -58,7 +68,7 @@ module SOC #(
   wire        mem_rstrb;
   wire [31:0] mem_wdata;
   wire [ 3:0] mem_wmask;
-  reg  [ 9:0] cs;
+  reg  [10:0] cs;
   wire        wr = |mem_wmask;
   wire        rd = mem_rstrb;
   wire [31:0] nes_dout;
@@ -69,7 +79,6 @@ module SOC #(
   wire [7:0]  ps2_botones;   // estado del teclado para el multijugador
   wire [31:0] sio_dout;
   wire        sio_sc_o;
-  wire [31:0] mouse_dout;
 
   // IRQ del CPU: OR de las fuentes de interrupción
   wire cpu_interrupt_request = nes_interrupt_request | ps2_interrupt_request;
@@ -158,13 +167,8 @@ module SOC #(
   // repeticion del auto-repeat por hardware; suficiente para que un toque
   // corto no la alcance (toque = 1 input) y mantener si repita.
   peripheral_ps2 #(
-`ifdef ICE_BREAKER
-      .AV(12000000 / 10000),
-      .REPEAT_CYCLES((12000000 / 10000) * 3000)
-`else
       .AV(UART_CLK_FREQ / 10000),
       .REPEAT_CYCLES((UART_CLK_FREQ / 10000) * 3000)
-`endif
     ) ps2_0 (
       .clk(clk),
       .reset(!cpu_resetn),
@@ -180,38 +184,61 @@ module SOC #(
       .buttons_out(ps2_botones)
     );
 
-`ifdef ICE_BREAKER
-  localparam MOUSE_CLK_MHZ = 12;
-`else
-  localparam MOUSE_CLK_MHZ = UART_CLK_FREQ / 1_000_000;
-`endif
-  peripheral_ps2_mouse_mmio #(.CLK_MHZ(MOUSE_CLK_MHZ)) mouse_0 (
+  // I2C (cs[3], 0x0045). Antes compartia 0x0046 con I2S; reubicado para que
+  // ambos coexistan en la Tang Nano.
+  wire [31:0] i2c_dout;
+  perip_i2c i2c_0 (
+      .clk(clk), .reset(!cpu_resetn), .cs(cs[3]),
+      .addr(mem_addr[15:0]), .d_in(mem_wdata), .wmask(mem_wmask),
+      .rd(rd), .wr(wr), .d_out(i2c_dout), .scl(i2c_scl), .sda(i2c_sda)
+  );
+
+  // I2S audio (Equipo I). Mapeado en 0x0046 (cs[6]).
+  wire [31:0] i2s_dout;
+  perip_i2s #(
+      .FCIA_FPGA(UART_CLK_FREQ),
+      .FS_AUDIO(44100)
+    ) i2s_0 (
+      .clk(clk),
+      .rst(!cpu_resetn),
+      .d_in(mem_wdata),
+      .cs(cs[6]),
+      .addr(mem_addr[3:0]),
+      .rd(rd),
+      .wr(wr),
+      .d_out(i2s_dout),
+      .i2s_bclk(i2s_bclk),
+      .i2s_lrclk(i2s_lrclk),
+      .i2s_sd(i2s_sd)
+    );
+
+  // PS/2 mouse: espacio de memoria RESERVADO en 0x0044 (cs[7]) para integrarlo
+  // mas adelante. El periferico no esta instanciado todavia; se devuelve 0.
+  wire [31:0] mouse_dout = 32'b0;
+
+  // MAX7219 auxiliary LED matrix (0x004A0000)
+  wire [31:0] max7219_dout;
+
+  peripheral_max7219 #(
+      .TICK_CYCLES(10)
+  ) max7219 (
       .clk(clk),
       .reset(!cpu_resetn),
       .d_in(mem_wdata),
-      .wmask(mem_wmask),
-      .cs(cs[7]),
+      .cs(cs[10]),
       .addr(mem_addr[4:0]),
-      .rd(rd),
-      .wr(wr),
-      .d_out(mouse_dout),
-      .done(),
-      .data_ps2(ps2_dat_m),
-      .clk_ps2(ps2_clk_m)
+      // STATUS must remain valid during CPU load completion.
+      .rd(1'b1),
+      .wr(&mem_wmask),
+      .d_out(max7219_dout),
+      .SDOUT(MAX7219_DIN),
+      .SCLK(MAX7219_CLK),
+      .CS(MAX7219_CS)
   );
 
   wire [31:0] RAM_rdata;
   wire [14:0] ram_word_address = mem_addr[16:2];
 
-`ifdef ICE_BREAKER
-  ice40up5k_spram RAM (
-      .clk  (clk),
-      .wen  ({4{cs[0]}} & mem_wmask),
-      .addr (ram_word_address),
-      .wdata(mem_wdata),
-      .rdata(RAM_rdata)
-  );
-`else
   bram #(
       .ADDR_WIDTH(11),
   ) RAM (
@@ -221,16 +248,11 @@ module SOC #(
       .wdata(mem_wdata),
       .rdata(RAM_rdata)
   );
-`endif
 
   wire [31:0] uart_dout;
 
   peripheral_uart #(
-`ifdef ICE_BREAKER
-      .clk_freq(12000000),
-`else
       .clk_freq(UART_CLK_FREQ),
-`endif
       .baud(UART_BAUD)
   ) per_uart (
       .clk(clk),
@@ -298,16 +320,19 @@ module SOC #(
 
   // ============== Decodificador de direcciones ==============
   always @* begin
-    if (flash_sel) cs = 10'b0000000000;
+    if (flash_sel) cs = 11'b00000000000;
     else
       case (mem_addr[31:16])
-        16'h0040: cs = 10'b0000100000; // UART
-        16'h0044: cs = 10'b0010000000; // PS/2 mouse
-        16'h0047: cs = 10'b0100000000; // HUB75
-        16'h0048: cs = 10'b0000010000; // PS2
-        16'h0049: cs=  10'b1000000000; // NES
-        16'h004B: cs = 10'b0000000100; // SIO multijugador
-        default:  cs = 10'b0000000001; // RAM
+        16'h0040: cs = 11'b00000100000; // UART        (cs[5])
+        16'h0044: cs = 11'b00010000000; // PS/2 mouse  (cs[7]) RESERVADO
+        16'h0045: cs = 11'b00000001000; // I2C         (cs[3])
+        16'h0046: cs = 11'b00001000000; // I2S         (cs[6])
+        16'h0047: cs = 11'b00100000000; // HUB75       (cs[8])
+        16'h0048: cs = 11'b00000010000; // PS2 teclado (cs[4])
+        16'h0049: cs=  11'b01000000000; // NES         (cs[9])
+        16'h004A: cs = 11'b10000000000; // MAX7219 (cs[10])
+        16'h004B: cs = 11'b00000000100; // SIO multijugador (cs[2])
+        default:  cs = 11'b00000000001; // RAM         (cs[0])
       endcase
   end
 
@@ -315,11 +340,14 @@ module SOC #(
   always @* begin
   if (flash_sel) mem_rdata = flash_rdata;
   else case (cs)
-      10'b0000100000: mem_rdata = uart_dout;
-      10'b0000010000: mem_rdata = ps2_dout;
-      10'b1000000000: mem_rdata = nes_dout;
-      10'b0000000100: mem_rdata = sio_dout;
-      10'b0010000000: mem_rdata = mouse_dout;
+      11'b00000100000: mem_rdata = uart_dout;   // UART
+      11'b00000001000: mem_rdata = i2c_dout;    // I2C
+      11'b00001000000: mem_rdata = i2s_dout;    // I2S
+      11'b00010000000: mem_rdata = mouse_dout;  // PS/2 mouse (reservado -> 0)
+      11'b00000010000: mem_rdata = ps2_dout;    // PS2 teclado
+      11'b01000000000: mem_rdata = nes_dout;    // NES
+      11'b10000000000: mem_rdata = max7219_dout;
+      11'b00000000100: mem_rdata = sio_dout;    // SIO multijugador
       default:       mem_rdata = RAM_rdata;
     endcase
   end

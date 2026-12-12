@@ -18,6 +18,10 @@
 *.blif
 *.list
 *ccls*/
+# Artefactos de build generados (no versionar)
+*.fs
+*.log
+rtl/build/
 firmware/firmware.txt
 firmware/TOOLCHAIN/
 FIRMWARE/config.mk

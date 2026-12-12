@@ -1,0 +1,80 @@
+// CST para KUBIX completo en Tang Nano 9K (Flash de arranque + panel + NES + PS2).
+// Pines del header, banco 3.3V, sin solaparse. El panel/NES/PS2 se conectan
+// a ESTOS pines (asignacion libre acordada; ajustar si el cableado cambia).
+
+// ---- Sistema ----
+IO_LOC "clk" 52;
+IO_PORT "clk" IO_TYPE=LVCMOS33 PULL_MODE=UP;
+IO_LOC "resetn" 4;
+IO_PORT "resetn" IO_TYPE=LVCMOS33 PULL_MODE=UP;
+IO_LOC "LEDS" 10;
+IO_PORT "LEDS" IO_TYPE=LVCMOS33;
+
+// ---- UART ----
+IO_LOC "TXD" 17;
+IO_PORT "TXD" IO_TYPE=LVCMOS33;
+IO_LOC "RXD" 18;
+IO_PORT "RXD" IO_TYPE=LVCMOS33 PULL_MODE=UP;
+
+// ---- Flash SPI rxtx (arranque; jumpers) ----
+IO_LOC "spi_cs_n" 25;
+IO_PORT "spi_cs_n" IO_TYPE=LVCMOS33;
+IO_LOC "spi_clk" 26;
+IO_PORT "spi_clk" IO_TYPE=LVCMOS33;
+IO_LOC "spi_mosi" 27;
+IO_PORT "spi_mosi" IO_TYPE=LVCMOS33;
+IO_LOC "spi_miso" 28;
+IO_PORT "spi_miso" IO_TYPE=LVCMOS33 PULL_MODE=UP;
+
+// ---- Panel HUB75 ----
+IO_LOC "LP_CLK" 29;
+IO_PORT "LP_CLK" IO_TYPE=LVCMOS33;
+IO_LOC "LATCH" 30;
+IO_PORT "LATCH" IO_TYPE=LVCMOS33;
+IO_LOC "NOE" 36;
+IO_PORT "NOE" IO_TYPE=LVCMOS33;
+IO_LOC "ROW[0]" 33;
+IO_LOC "ROW[1]" 34;
+IO_LOC "ROW[2]" 40;
+IO_LOC "ROW[3]" 35;
+IO_LOC "ROW[4]" 41;
+IO_PORT "ROW[0]" IO_TYPE=LVCMOS33;
+IO_PORT "ROW[1]" IO_TYPE=LVCMOS33;
+IO_PORT "ROW[2]" IO_TYPE=LVCMOS33;
+IO_PORT "ROW[3]" IO_TYPE=LVCMOS33;
+IO_PORT "ROW[4]" IO_TYPE=LVCMOS33;
+IO_LOC "RGB0[0]" 42;
+IO_LOC "RGB0[1]" 51;
+IO_LOC "RGB0[2]" 53;
+IO_PORT "RGB0[0]" IO_TYPE=LVCMOS33;
+IO_PORT "RGB0[1]" IO_TYPE=LVCMOS33;
+IO_PORT "RGB0[2]" IO_TYPE=LVCMOS33;
+IO_LOC "RGB1[0]" 54;
+IO_LOC "RGB1[1]" 56;
+IO_LOC "RGB1[2]" 57;
+IO_PORT "RGB1[0]" IO_TYPE=LVCMOS33;
+IO_PORT "RGB1[1]" IO_TYPE=LVCMOS33;
+IO_PORT "RGB1[2]" IO_TYPE=LVCMOS33;
+
+// ---- NES ----
+IO_LOC "nes_latch" 63;
+IO_PORT "nes_latch" IO_TYPE=LVCMOS33;
+IO_LOC "nes_clock" 86;
+IO_PORT "nes_clock" IO_TYPE=LVCMOS33;
+IO_LOC "nes_data" 85;
+IO_PORT "nes_data" IO_TYPE=LVCMOS33 PULL_MODE=UP;
+
+// ---- PS2 ----
+IO_LOC "ps2_clk" 84;
+IO_PORT "ps2_clk" IO_TYPE=LVCMOS33 PULL_MODE=UP;
+IO_LOC "ps2_dat" 83;
+IO_PORT "ps2_dat" IO_TYPE=LVCMOS33 PULL_MODE=UP;
+
+// ---- Multijugador SIO (cable a la otra consola) ----
+// SC -> SC,  SO -> SI,  SI <- SO,  GND - GND
+IO_LOC "sio_sc" 82;
+IO_PORT "sio_sc" IO_TYPE=LVCMOS33 PULL_MODE=UP;
+IO_LOC "sio_so" 81;
+IO_PORT "sio_so" IO_TYPE=LVCMOS33;
+IO_LOC "sio_si" 80;
+IO_PORT "sio_si" IO_TYPE=LVCMOS33 PULL_MODE=UP;

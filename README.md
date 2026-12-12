@@ -41,7 +41,7 @@ ocupa una ventana alineada a 64 KB**. La dirección base termina en `0000`.
 | UART | `0x00400000` | `cs[5]` | Activo |
 | HUB75 | `0x00470000` | `cs[8]` | Activo |
 | NES | `0x00490000` | `cs[9]` | Activo (`peripheral_nes`) |
-| SIO multijugador | `0x004B0000` | `cs[2]` | Activo (`perip_sio`, ver `rtl/cores/README_SIO.md`) |
+| SIO multijugador | `0x004B0000` | `cs[2]` | Activo (`perip_sio`, manda NES y PS/2 a la otra consola, ver `rtl/cores/README_SIO.md`) |
 | RAM | por defecto | `cs[0]` | 8 KB (2048 palabras de 32 bits) |
 
 Puntos importantes del modelo:

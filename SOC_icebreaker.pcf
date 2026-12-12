@@ -1,0 +1,43 @@
+set_io clk 35
+set_io  LEDS   37
+set_io resetn 10
+
+# UART
+set_io TXD 9
+set_io RXD 6
+
+# Flash
+set_io spi_cs_n 16
+set_io spi_miso 17
+set_io spi_mosi 14
+set_io spi_clk  15
+
+set_io spi_io0  14
+set_io spi_io1  17
+set_io spi_io2  12
+set_io spi_io3  13
+
+# Hub75
+set_io  LP_CLK 32
+set_io  LATCH  36
+set_io  NOE    42
+set_io  ROW[0] 43
+set_io  ROW[1] 38
+set_io  ROW[2] 34
+set_io  ROW[3] 31
+set_io  ROW[4] 28
+set_io  RGB0[0] 4
+set_io  RGB0[1] 2
+set_io  RGB0[2] 47
+set_io  RGB1[0] 3
+set_io  RGB1[1] 48
+set_io  RGB1[2] 46
+
+# NES
+set_io nes_latch  27
+set_io nes_clock  26
+set_io -pullup yes nes_data 25
+
+# PS2 keyboard (PMOD2) - lineas open-collector, requieren pull-up
+set_io -pullup yes ps2_clk 18
+set_io -pullup yes ps2_dat 19

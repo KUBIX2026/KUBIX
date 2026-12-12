@@ -24,6 +24,12 @@ NANO9K_CST      = $(abspath boards/gowin/kubix_tang_nano_9k.cst)
 NANO9K_BUILD    ?= $(BUILD_DIR)/nano9k
 NANO9K_SOURCES  = $(abspath $(COMM_OBJS))
 
+# Multijugador SIO: una consola es maestro y la otra esclavo.
+#   make NANO9K.synth                  -> maestro (por defecto)
+#   make NANO9K.synth SIO_ROL=esclavo  -> esclavo
+SIO_ROL        ?= maestro
+NANO9K_SIO_DEF  = $(if $(filter esclavo,$(SIO_ROL)),-DSIO_ESCLAVO,)
+
 # ---- Firmware RISC-V (va en la SPI flash, offset 0x20000) -------------------
 # SOC.v arranca desde SPI_FLASH_BASE + FLASH_CODE_OFFSET = 0x00800000 + 0x20000.
 # Para la Nano 9K se usa el linker CRT/spiflash_testbench.ld (BOARD=testbench).
@@ -37,7 +43,7 @@ NANO9K_FW_PROG  ?= main
 NANO9K: NANO9K.synth NANO9K.prog
 
 NANO9K.synth:
-	"$(NANO9K_YOSYS)" -l SOC_synth.log -p 'read_verilog $(OBJS); synth_gowin -top $(NANO9K_TOP) -json SOC.json; check -assert'
+	"$(NANO9K_YOSYS)" -l SOC_synth.log -p 'read_verilog $(NANO9K_SIO_DEF) $(OBJS); synth_gowin -top $(NANO9K_TOP) -json SOC.json; check -assert'
 	"$(NANO9K_NEXTPNR)" --device $(NANO9K_DEVICE) --json SOC.json --write SOC_pnr.json --freq 27 --vopt family=$(NANO9K_FAMILY) --vopt cst=$(NANO9K_CST) --seed 1
 	"$(NANO9K_PACK)" -d $(NANO9K_FAMILY) -o SOC.fs SOC_pnr.json
 

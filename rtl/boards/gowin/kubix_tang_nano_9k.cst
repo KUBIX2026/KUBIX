@@ -69,3 +69,12 @@ IO_LOC "ps2_clk" 84;
 IO_PORT "ps2_clk" IO_TYPE=LVCMOS33 PULL_MODE=UP;
 IO_LOC "ps2_dat" 83;
 IO_PORT "ps2_dat" IO_TYPE=LVCMOS33 PULL_MODE=UP;
+
+// ---- Multijugador SIO (cable a la otra consola) ----
+// SC -> SC,  SO -> SI,  SI <- SO,  GND - GND
+IO_LOC "sio_sc" 82;
+IO_PORT "sio_sc" IO_TYPE=LVCMOS33 PULL_MODE=UP;
+IO_LOC "sio_so" 81;
+IO_PORT "sio_so" IO_TYPE=LVCMOS33;
+IO_LOC "sio_si" 80;
+IO_PORT "sio_si" IO_TYPE=LVCMOS33 PULL_MODE=UP;

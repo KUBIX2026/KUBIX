@@ -22,7 +22,10 @@ module peripheral_nes #(
   output            nes_clock,
   input             nes_data,
 
-  output            interrupt_request
+  output            interrupt_request,
+
+  // estado de los botones para el multijugador SIO
+  output     [7:0]  buttons_out
 );
 
   reg  [1:0] dat_sync = 2'b11;
@@ -63,6 +66,7 @@ module peripheral_nes #(
   end
 
   assign interrupt_request = irq_pending;
+  assign buttons_out = buttons_q;
 
   poll_timer #(.CLK_HZ(CLK_FREQ), .PERIOD_US(PERIOD_US)) u_poll (
     .clk_in     (clk),

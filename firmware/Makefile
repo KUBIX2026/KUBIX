@@ -1,10 +1,9 @@
-TERMS=/dev/ttyUSB1 /dev/ttyUSB0 
+include ../makefile.inc 
 
-libs: 
-	  (cd LIBFEMTORV32; make clean all) # Compile hardware support lib
-	  (cd LIBFEMTOC; make clean all) # Compile hardware support lib
-	  (cd CRT;          make clean all) # Compile C runtime for baremetal
-	  @echo ==== Generated femtorv32 libs.
+ALL_PROGRAMS= main.elf hub75.elf ./games/pong.elf ./games/roadFigthers.elf
 
-terminal:
-	  for i in $(TERMS); do picocom -b 57600 $$i --imap lfcrlf,crcrlf --omap delbs,crlf --send-cmd "ascii-xfr -s -l 30 -n"; done
+all:
+	@echo "Please specify target (progname.elf, progname.bin, progname.hex) or 'everything'"
+
+everything: $(ALL_PROGRAMS)
+

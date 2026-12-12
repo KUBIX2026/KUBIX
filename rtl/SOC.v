@@ -56,13 +56,12 @@ module SOC #(
   wire [31:0] mem_wdata;
   wire [ 3:0] mem_wmask;
   reg  [ 9:0] cs;
-  // wr y rd se declaran antes de los perifericos que los usan (Icarus 13)
-  wire        wr = |mem_wmask;
-  wire        rd = mem_rstrb;
   wire [31:0] nes_dout;
   wire nes_interrupt_request;
   wire [31:0] ps2_dout;
   wire ps2_interrupt_request;
+  wire [7:0]  nes_botones;   // estado del NES para el multijugador
+  wire [7:0]  ps2_botones;   // estado del teclado para el multijugador
   wire [31:0] sio_dout;
   wire        sio_sc_o;
 
@@ -142,7 +141,8 @@ module SOC #(
       .nes_latch(nes_latch),
       .nes_clock(nes_clock),
       .nes_data(nes_data),
-      .interrupt_request(nes_interrupt_request)
+      .interrupt_request(nes_interrupt_request),
+      .buttons_out(nes_botones)
     );
 
   // AV = ciclos de clk por periodo del PS/2 mas lento (10 kHz). Se deriva de
@@ -170,38 +170,14 @@ module SOC #(
       .d_out(ps2_dout),
       .data_ps2(ps2_dat),
       .clk_ps2(ps2_clk),
-      .interrupt_request(ps2_interrupt_request)
+      .interrupt_request(ps2_interrupt_request),
+      .buttons_out(ps2_botones)
     );
-
-  // ============== Multijugador SIO ==============
-  // Base 0x004B0000: 0x00 CTRL, 0x04 STATUS, 0x08 TX_DATA, 0x0C RX_DATA.
-  // El maestro genera SC (100 kHz); en el esclavo el pin SC queda como entrada.
-  perip_sio #(
-      .IS_MASTER(SIO_MAESTRO),
-`ifdef ICE_BREAKER
-      .CLK_HZ(12000000)
-`else
-      .CLK_HZ(UART_CLK_FREQ)
-`endif
-    ) sio0 (
-      .clk(clk),
-      .reset(!cpu_resetn),
-      .d_in(mem_wdata),
-      .cs(cs[2]),
-      .addr(mem_addr[4:0]),
-      .rd(rd),
-      .wr(wr),
-      .d_out(sio_dout),
-      .sc_o(sio_sc_o),
-      .sc_i(sio_sc),
-      .so(sio_so),
-      .si(sio_si)
-    );
-
-  assign sio_sc = SIO_MAESTRO ? sio_sc_o : 1'bz;
 
   wire [31:0] RAM_rdata;
   wire [14:0] ram_word_address = mem_addr[16:2];
+  wire        wr = |mem_wmask;
+  wire        rd = mem_rstrb;
 
 `ifdef ICE_BREAKER
   ice40up5k_spram RAM (
@@ -213,7 +189,7 @@ module SOC #(
   );
 `else
   bram #(
-      .ADDR_WIDTH(11)
+      .ADDR_WIDTH(11),
   ) RAM (
       .clk  (clk),
       .wen  ({4{cs[0]}} & mem_wmask),
@@ -265,6 +241,36 @@ module SOC #(
       .latch(LATCH),
       .oe(NOE)
   );
+
+  // ============== Multijugador SIO ==============
+  // Manda solo el estado del NES y del teclado a la otra consola por 3 pines
+  // y deja el de la otra en 0x004B0010 (NES) y 0x004B0014 (teclado).
+  // El maestro genera SC (100 kHz); en el esclavo el pin SC queda como entrada.
+  perip_sio #(
+      .IS_MASTER(SIO_MAESTRO),
+`ifdef ICE_BREAKER
+      .CLK_HZ(12000000)
+`else
+      .CLK_HZ(UART_CLK_FREQ)
+`endif
+    ) sio0 (
+      .clk(clk),
+      .reset(!cpu_resetn),
+      .d_in(mem_wdata),
+      .cs(cs[2]),
+      .addr(mem_addr[4:0]),
+      .rd(rd),
+      .wr(wr),
+      .d_out(sio_dout),
+      .nes_local(nes_botones),
+      .ps2_local(ps2_botones),
+      .sc_o(sio_sc_o),
+      .sc_i(sio_sc),
+      .so(sio_so),
+      .si(sio_si)
+    );
+
+  assign sio_sc = SIO_MAESTRO ? sio_sc_o : 1'bz;
 
   // ============== Decodificador de direcciones ==============
   always @* begin

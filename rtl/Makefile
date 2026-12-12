@@ -61,7 +61,7 @@ PS2_OBJS += Recepcion_verilog/TIMEOUT_PS2.v Recepcion_verilog/controlTIMEOUT_PS2
 PS2_OBJS += IdentificarTrama_verilog/ID_trama.v
 COMM_OBJS += $(addprefix $(PS2_DIR)/,$(PS2_OBJS))
 
-# Multijugador SIO (grupo MultijugadorRed): enlace entre dos consolas en 0x004B0000
+# Multijugador SIO: manda el NES y el teclado a la otra consola (0x004B0000)
 SIO_DIR  = cores/sio
 SIO_OBJS = sio_timing.v sio_ctrl.v sio_tx.v sio_count.v sio_rx.v sio_top.v perip_sio.v
 COMM_OBJS += $(addprefix $(SIO_DIR)/,$(SIO_OBJS))
@@ -75,7 +75,7 @@ SIM_OBJS    =
 # SPRAM wrapper (which needs the SB_SPRAM256KA primitive) is not needed.
 SIM_DUT_OBJS = $(filter-out cores/spram/ice40up5k_spram.v,$(COMM_OBJS))
 
-.PHONY: sim_sio sim_quark sim_irq sim_quark_flash sim_verilator sim_post_syn_quark sim_post_syn_quark_efx svg svg_flash configure led_panel_assets clean
+.PHONY: sim_quark sim_irq sim_quark_flash sim_verilator sim_post_syn_quark sim_post_syn_quark_efx svg svg_flash configure led_panel_assets clean
 
 # ---- Simulación -------------------------------------------------------------
 sim_quark:
@@ -118,18 +118,6 @@ sim_post_syn_quark_efx: $(OBJS)
 	iverilog -DSYNTH -o $@_PS.vpp -s $(TARGET)_TB $(TARGET)_TB.v $(TOP)_synth.v $(EFINIX_SIM_CELLS)
 	vvp $@_PS.vpp
 	gtkwave $(TARGET)_TB.vcd
-
-# ---- Multijugador SIO: dos consolas unidas por el cable ----------------------
-# Antes: cd ../firmware/PROGRAMS && make sio_test.spiflash.bin BOARD=icebreaker
-# La flash de cada consola se carga con ese programa (un byte por linea).
-SIO_FLASH_BIN ?= ../firmware/PROGRAMS/sio_test.spiflash.bin
-SIM_SIO_DIR   ?= $(BUILD_DIR)/sim_sio
-
-sim_sio:
-	mkdir -p "$(SIM_SIO_DIR)"
-	python3 -c 'import sys; d=open(sys.argv[1],"rb").read(); open(sys.argv[2],"w").write("".join("%02x\n" % b for b in d))' $(SIO_FLASH_BIN) $(SIM_SIO_DIR)/sio_test.flash.hex
-	iverilog -g2012 -s bench_sio -o "$(SIM_SIO_DIR)/sim_sio" bench_sio.v $(SIM_DUT_OBJS)
-	cd "$(SIM_SIO_DIR)" && vvp -n sim_sio +flash=sio_test.flash.hex +VCD=bench_sio.vcd
 
 # ---- Esquemáticos -----------------------------------------------------------
 svg: $(OBJS)

@@ -26,10 +26,10 @@ module panel_memory #(
   reg [W-1:0] sprite_top, sprite_bottom;
 
   // integer i;
-  // initial begin
-  //   // for (i = 0; i < 4096; i = i + 1) SPRITE_MEM[i] = KEY;  // sprite starts fully transparent
-  //   $readmemh("./cores/hub75/waitingScreen.hex", SPRITE_MEM);
-  // end
+   // initial begin
+     // for (i = 0; i < 4096; i = i + 1) SPRITE_MEM[i] = KEY;  // sprite starts fully transparent
+    //$readmemh("./cores/hub75/waitingScreen.hex", SPRITE_MEM);
+   //end
 
   always @(posedge clk) begin
     if (wr_en) begin

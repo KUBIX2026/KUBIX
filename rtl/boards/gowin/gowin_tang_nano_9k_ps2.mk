@@ -2,7 +2,7 @@
 ##  GOWIN - Tang Nano 9K (PS/2)
 ########################################################
 
-NANO9K_OPEN_BIN ?= /Work/CAD/oss-cad-suite/bin
+NANO9K_OPEN_BIN ?= $(HOME)/gowin-open-tools/install/bin
 NANO9K_YOSYS ?= $(NANO9K_OPEN_BIN)/yosys
 NANO9K_NEXTPNR ?= $(NANO9K_OPEN_BIN)/nextpnr-himbaechel
 NANO9K_PACK ?= $(NANO9K_OPEN_BIN)/gowin_pack
@@ -10,7 +10,7 @@ NANO9K_BUILD_DIR ?= $(BUILD_DIR)/nano9k_ps2
 NANO9K_TOP = SOC
 NANO9K_DEVICE = GW1NR-LV9QN88PC6/I5
 NANO9K_FAMILY = GW1N-9C
-NANO9K_CST = $(abspath boards/gowin/ps2_tang_nano_9k.cst)
+NANO9K_CST = $(abspath boards/gowin/kubix_tang_nano_9k.cst)
 NANO9K_SOURCES = $(abspath $(COMM_OBJS))
 
 .PHONY: build_tang_nano_9k_ps2 configure_tang_nano_9k_ps2

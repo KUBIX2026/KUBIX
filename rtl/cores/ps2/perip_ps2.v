@@ -1,11 +1,8 @@
 module peripheral_ps2 #(
   // AV = ciclos de clk por periodo del reloj PS/2 mas lento (10 kHz).
   // 27 MHz -> 2700 (Tang Nano); 12 MHz -> 1200 (iCEBreaker).
-`ifdef ICE_BREAKER
-  parameter AV = 1200
-`else
-  parameter AV = 2700
-`endif
+  parameter AV = 2700,
+  parameter REPEAT_CYCLES = AV * 1000
 )(
   input clk,
   input reset,
@@ -50,7 +47,7 @@ module peripheral_ps2 #(
 
   assign interrupt_request = done;
 
-  PS2_FLUJO #(.AV(AV)) ps2_0(
+  PS2_FLUJO #(.AV(AV), .REPEAT_CYCLES(REPEAT_CYCLES)) ps2_0(
     .clk(clk),
     .rst(reset),
     .data_ps2(data_ps2),

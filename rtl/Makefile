@@ -44,6 +44,7 @@ PANEL_ASSETS_DIR     = ../firmware/PROGRAMS/ASSETS
 PANEL_WAITING_HEX    = $(LED_PANEL_DIR)waitingScreen.hex
 
 COMM_OBJS += SOC.v
+# Flash de arranque: MappedSPIFlash (flash interna de la placa)
 COMM_OBJS += cores/spi_flash/MappedSPIFlash.v
 COMM_OBJS += cores/spram/ice40up5k_spram.v
 

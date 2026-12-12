@@ -1,13 +1,15 @@
 #include "assets.c"
 #include "assets.h"
+#include "menu_assets.h"
 #include "games/pong.c"
 #include "games/pong.h"
 #include "games/roadFigthers.c"
 #include "games/roadFigthers.h"
-#include "tetris_assets.h"
-#include "menu_assets.h"
+#include "games/snake.c"
+#include "games/snake.h"
 #include "games/tetris.c"
 #include "include/hub75.h"
+#include "tetris_assets.h"
 #include <stdint.h>
 
 #define GAMES_COUNT 6
@@ -20,11 +22,12 @@ int bg_menu = 0;
 static uint8_t game_inited = 0;
 
 static const GameOps games[GAMES_COUNT] = {
-    [ROADF] = {roadF_init, roadF_input, 0, roadF_render, roadF_mode_menu, 0,
-    0}, [TETRIS] = {tetris_init, tetris_input, tetris_tick, tetris_render,
-                 tetris_mode_menu, tetris_pause, tetris_game_over},
+    [ROADF] = {roadF_init, roadF_input, 0, roadF_render, roadF_mode_menu, 0, 0},
+    [TETRIS] = {tetris_init, tetris_input, tetris_tick, tetris_render,
+                tetris_mode_menu, tetris_pause, tetris_game_over},
     [BREAKOUT] = {0, 0, 0, 0, 0, 0, 0},
-    [SNAKE] = {0, 0, 0, 0, 0, 0, 0},
+    [SNAKE] = {snake_init, snake_input, snake_tick, snake_render,
+               snake_mode_menu, snake_pause, snake_over},
     [SPACE_INVADERS] = {0, 0, 0, 0, 0, 0, 0},
     [PONG] = {pong_init, pong_input, pong_tick, pong_render, pong_mode_menu,
               pong_pause, pong_game_over},
@@ -42,20 +45,38 @@ static volatile uint8_t q_tail = 0;
 static const uint8_t bit_to_key[BTN_COUNT] = {
     BTN_A, BTN_B, 0, BTN_START, BTN_UP, BTN_DOWN, BTN_LEFT, BTN_RIGHT};
 
-// Detecta flancos de subida en un estado de botones de 8 bits (orden
-// A,B,Select,Start,Up,Down,Left,Right, compartido por NES y PS2) y encola
-// las teclas recien presionadas.
+// Encola una tecla si hay sitio en la cola (descarta si esta llena).
+static void key_push(uint8_t key) {
+  uint8_t next = (q_head + 1) & (QSIZE - 1);
+  if (next != q_tail) {
+    key_queue[q_head] = key;
+    q_head = next;
+  }
+}
+
+// Encola las teclas con flanco de subida (pulsacion nueva). Para el NES, cuyo
+// core solo avisa cuando el estado cambia.
 static void enqueue_rising(uint8_t cur, uint8_t *prev) {
   uint8_t rising = cur & ~*prev;
   *prev = cur;
 
   for (int i = 0; i < BTN_COUNT; i++) {
     if ((rising & (1u << i)) && bit_to_key[i]) {
-      uint8_t next = (q_head + 1) & (QSIZE - 1);
-      if (next != q_tail) {
-        key_queue[q_head] = bit_to_key[i];
-        q_head = next;
-      }
+      key_push(bit_to_key[i]);
+    }
+  }
+}
+
+// Encola todas las teclas presentes en cada aviso (no solo el flanco). Para el
+// PS/2: el core avisa al presionar y luego repite periodicamente (cada
+// REPEAT_CYCLES) mientras se mantiene pulsado -> auto-repeat por hardware. El
+// break llega con cur = 0, asi que no encola nada. REPEAT_CYCLES esta ajustado
+// para que un toque corto no alcance la 1a repeticion (toque = 1 input).
+static void enqueue_held(uint8_t cur, uint8_t *prev) {
+  *prev = cur;
+  for (int i = 0; i < BTN_COUNT; i++) {
+    if ((cur & (1u << i)) && bit_to_key[i]) {
+      key_push(bit_to_key[i]);
     }
   }
 }
@@ -68,7 +89,7 @@ void __attribute__((interrupt)) isr(void) {
   enqueue_rising(nes, &prev_nes);
 
   uint8_t ps2 = (uint8_t)(*(volatile uint32_t *)PS2_DATA & 0xFF);
-  enqueue_rising(ps2, &prev_ps2);
+  enqueue_held(ps2, &prev_ps2);
 }
 
 static int key_pop(void) {
@@ -81,10 +102,14 @@ static int key_pop(void) {
 
 static const uint16_t *menu_asset_for(int index) {
   switch (index) {
-  case TETRIS: return MenuTetris;
-  case ROADF: return MenuRoadFighter;
-  case PONG: return PongPlaying;
-  default: return underCostruction;
+  case TETRIS:
+    return MenuTetris;
+  case ROADF:
+    return MenuRoadFighter;
+  case PONG:
+    return PongPlaying;
+  default:
+    return underCostruction;
   }
 }
 
@@ -196,8 +221,7 @@ static void handle_key(int key) {
     break;
 
   case GAME:
-    if (gameIndex >= 0 && gameIndex < GAMES_COUNT && games[gameIndex].input)
-    {
+    if (gameIndex >= 0 && gameIndex < GAMES_COUNT && games[gameIndex].input) {
       int res = games[gameIndex].input(key);
       dirty = 1;
       apply_game_status(res);
@@ -276,7 +300,12 @@ void render(void) {
   case MODE_SELECTOR: {
     const int pong_row_y[NUM_MODES] = {32, 41, 50};
     const int artwork_row_y[NUM_MODES] = {27, 36, 44};
-    const int *row_y = gameIndex == PONG ? pong_row_y : artwork_row_y;
+    /* Pong, Snake y Space Invaders tienen sus opciones en las filas 32, 41
+     * y 50 */
+    const int *row_y =
+        (gameIndex == PONG || gameIndex == SNAKE || gameIndex == SPACE_INVADERS)
+            ? pong_row_y
+            : artwork_row_y;
     static int8_t old_arrow_y = 32;
 
     if (bg_menu == 0) {
@@ -296,8 +325,7 @@ void render(void) {
   }
 
   case GAME:
-    if (gameIndex >= 0 && gameIndex < GAMES_COUNT && games[gameIndex].render)
-    {
+    if (gameIndex >= 0 && gameIndex < GAMES_COUNT && games[gameIndex].render) {
       games[gameIndex].render();
     }
     break;
@@ -331,6 +359,7 @@ int main(void) {
 
   static uint32_t next_dbg = 0;
   for (;;) {
+printf("%d", 2);
     int key = key_pop();
     if (key) {
       handle_key(key);

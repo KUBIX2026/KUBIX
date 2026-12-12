@@ -66,6 +66,15 @@ SIO_DIR  = cores/sio
 SIO_OBJS = sio_timing.v sio_ctrl.v sio_tx.v sio_count.v sio_rx.v sio_top.v perip_sio.v
 COMM_OBJS += $(addprefix $(SIO_DIR)/,$(SIO_OBJS))
 
+MOUSE_DIR = cores/ps2_mouse
+MOUSE_CORE_SOURCES = $(sort $(wildcard $(MOUSE_DIR)/TOP/*.v $(MOUSE_DIR)/TOP/*/*.v))
+MOUSE_GENERATED_RTL = $(BUILD_DIR)/ps2_mouse/mouse_rtl.v
+MOUSE_OBJS = $(MOUSE_GENERATED_RTL) $(MOUSE_DIR)/peripheral_ps2_mouse_mmio.v
+COMM_OBJS += $(MOUSE_OBJS)
+
+$(MOUSE_GENERATED_RTL): $(MOUSE_CORE_SOURCES) $(MOUSE_DIR)/peripheral_ps2_mouse.v $(MOUSE_DIR)/prepare_soc_sources.py
+	python3 $(MOUSE_DIR)/prepare_soc_sources.py $@
+
 OBJS += $(COMM_OBJS)
 
 FLASH_OBJS  = $(COMM_OBJS)

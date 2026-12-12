@@ -46,8 +46,11 @@ module SOC #(
     // Multijugador SIO (cable hacia la otra consola)
     inout        sio_sc,    // reloj: sale en el maestro, entra en el esclavo
     output       sio_so,    // datos hacia la otra consola
-    input        sio_si     // datos desde la otra consola
+    input        sio_si,    // datos desde la otra consola
 
+    // PS2 mouse (open drain)
+    inout        ps2_clk_m,
+    inout        ps2_dat_m
 );
 
   wire [31:0] mem_addr;
@@ -56,6 +59,8 @@ module SOC #(
   wire [31:0] mem_wdata;
   wire [ 3:0] mem_wmask;
   reg  [ 9:0] cs;
+  wire        wr = |mem_wmask;
+  wire        rd = mem_rstrb;
   wire [31:0] nes_dout;
   wire nes_interrupt_request;
   wire [31:0] ps2_dout;
@@ -64,6 +69,7 @@ module SOC #(
   wire [7:0]  ps2_botones;   // estado del teclado para el multijugador
   wire [31:0] sio_dout;
   wire        sio_sc_o;
+  wire [31:0] mouse_dout;
 
   // IRQ del CPU: OR de las fuentes de interrupción
   wire cpu_interrupt_request = nes_interrupt_request | ps2_interrupt_request;
@@ -174,10 +180,28 @@ module SOC #(
       .buttons_out(ps2_botones)
     );
 
+`ifdef ICE_BREAKER
+  localparam MOUSE_CLK_MHZ = 12;
+`else
+  localparam MOUSE_CLK_MHZ = UART_CLK_FREQ / 1_000_000;
+`endif
+  peripheral_ps2_mouse_mmio #(.CLK_MHZ(MOUSE_CLK_MHZ)) mouse_0 (
+      .clk(clk),
+      .reset(!cpu_resetn),
+      .d_in(mem_wdata),
+      .wmask(mem_wmask),
+      .cs(cs[7]),
+      .addr(mem_addr[4:0]),
+      .rd(rd),
+      .wr(wr),
+      .d_out(mouse_dout),
+      .done(),
+      .data_ps2(ps2_dat_m),
+      .clk_ps2(ps2_clk_m)
+  );
+
   wire [31:0] RAM_rdata;
   wire [14:0] ram_word_address = mem_addr[16:2];
-  wire        wr = |mem_wmask;
-  wire        rd = mem_rstrb;
 
 `ifdef ICE_BREAKER
   ice40up5k_spram RAM (
@@ -278,6 +302,7 @@ module SOC #(
     else
       case (mem_addr[31:16])
         16'h0040: cs = 10'b0000100000; // UART
+        16'h0044: cs = 10'b0010000000; // PS/2 mouse
         16'h0047: cs = 10'b0100000000; // HUB75
         16'h0048: cs = 10'b0000010000; // PS2
         16'h0049: cs=  10'b1000000000; // NES
@@ -294,6 +319,7 @@ module SOC #(
       10'b0000010000: mem_rdata = ps2_dout;
       10'b1000000000: mem_rdata = nes_dout;
       10'b0000000100: mem_rdata = sio_dout;
+      10'b0010000000: mem_rdata = mouse_dout;
       default:       mem_rdata = RAM_rdata;
     endcase
   end

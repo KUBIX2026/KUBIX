@@ -151,7 +151,8 @@ static int key_pop(void) {
 #include "include/kubix_extras.h"
 
 static uint8_t show_top; /* tabla de puntajes del juego elegido */
-#define MODOS_VISIBLES 2 /* 1 y 2 jugadores: entre pantallas no sale */
+/* Solo Pong y Tetris tienen dos jugadores; los demas muestran 1 PLAYER. */
+#define MODOS_VISIBLES ((gameIndex == PONG || gameIndex == TETRIS) ? 2 : 1)
 
 /* Jugador 2 de Tetris con el teclado. */
 static void poll_p2(void) {
@@ -381,7 +382,7 @@ void render(void) {
 
   switch (screen) {
   case WATING:
-    draw_background(underCostruction);
+    draw_background(waitingScreen);
     break;
 
   case GAMES_MENU: {
@@ -419,9 +420,9 @@ void render(void) {
         cleanLayer(LAYER_BG);
         draw_background(menu_asset_for(gameIndex));
       }
-      /* Se tapa la tercera opcion (multijugador entre pantallas). */
-      /* En el diseno de Pong la tercera fila empieza un pixel antes. */
-      int tapa = row_y == pong_row_y ? row_y[2] - 1 : row_y[2];
+      /* Se tapan las opciones que el juego no tiene. */
+      /* En el diseno de Pong las filas empiezan un pixel antes. */
+      int tapa = row_y[MODOS_VISIBLES] - (row_y == pong_row_y ? 1 : 0);
       fill_rect(LAYER_BG, 0, tapa, 64, 64 - tapa, COLOR_BLACK);
       text_draw_centered(LAYER_BG, 57, "SELECT: TOP", COLOR_WHITE, 1);
       old_arrow_y = row_y[modeIndex];

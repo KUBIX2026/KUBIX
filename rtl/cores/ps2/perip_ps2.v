@@ -14,7 +14,9 @@ module peripheral_ps2 #(
   output reg [31:0] d_out,
   input data_ps2,
   input clk_ps2,
-  output interrupt_request
+  output interrupt_request,
+  // estado de los botones para el multijugador SIO
+  output [7:0] buttons_out
 );
 
   reg [1:0] s;
@@ -46,6 +48,7 @@ module peripheral_ps2 #(
   end
 
   assign interrupt_request = done;
+  assign buttons_out = out_RX;
 
   PS2_FLUJO #(.AV(AV), .REPEAT_CYCLES(REPEAT_CYCLES)) ps2_0(
     .clk(clk),

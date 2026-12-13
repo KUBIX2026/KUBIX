@@ -101,3 +101,12 @@ IO_LOC "MAX7219_CLK" 81;
 IO_PORT "MAX7219_CLK" IO_TYPE=LVCMOS33;
 IO_LOC "MAX7219_CS" 82;
 IO_PORT "MAX7219_CS" IO_TYPE=LVCMOS33;
+
+// ---- Multijugador SIO (cable a la otra consola) ----
+// SC -> SC,  SO -> SI,  SI <- SO,  GND - GND
+IO_LOC "sio_sc" 72;
+IO_PORT "sio_sc" IO_TYPE=LVCMOS33 PULL_MODE=UP;
+IO_LOC "sio_so" 73;
+IO_PORT "sio_so" IO_TYPE=LVCMOS33;
+IO_LOC "sio_si" 74;
+IO_PORT "sio_si" IO_TYPE=LVCMOS33 PULL_MODE=UP;

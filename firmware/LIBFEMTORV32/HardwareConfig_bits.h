@@ -9,6 +9,7 @@
 #define I2C_BASE      0x00450000
 #define PS2_BASE      0x00480000
 #define NES_BASE      0x00490000
+#define SIO_BASE      0x004B0000
 #define PS2_MOUSE_BASE 0x00440000
 
 // UART register offsets (matching peripheral_uart.v addr[4:0])
@@ -39,6 +40,12 @@
 // NES register offset (matching perip_nes.v addr[4:0])
 #define NES_DATA_OFFSET   0x10   // buttons_q: estado de botones [7:0]
 
+// SIO multijugador (matching perip_sio.v addr[4:0])
+#define SIO_CTRL_OFFSET    0x00   // W: [2] CLR_ERR
+#define SIO_STATUS_OFFSET  0x04   // R: [0] BUSY, [3] FRAME_ERR, [4] TIMEOUT, [5] MASTER, [6] ENLACE
+#define SIO_NES_OFFSET     0x10   // R: botones del NES de la otra consola [7:0]
+#define SIO_PS2_OFFSET     0x14   // R: botones del teclado de la otra consola [7:0]
+
 // I2C register offsets (matching peripheral_i2c.v)
 #define I2C_CTRL_OFFSET       0x00
 #define I2C_STATUS_OFFSET     0x04
@@ -58,6 +65,10 @@
 #define PS2_DATA       (PS2_BASE + PS2_DATA_OFFSET)
 #define PS2_DONE       (PS2_BASE + PS2_DONE_OFFSET)
 #define NES_DATA       (NES_BASE + NES_DATA_OFFSET)
+#define SIO_CTRL       (SIO_BASE + SIO_CTRL_OFFSET)
+#define SIO_STATUS     (SIO_BASE + SIO_STATUS_OFFSET)
+#define SIO_NES        (SIO_BASE + SIO_NES_OFFSET)
+#define SIO_PS2        (SIO_BASE + SIO_PS2_OFFSET)
 #define I2C_CTRL       (I2C_BASE + I2C_CTRL_OFFSET)
 #define I2C_STATUS     (I2C_BASE + I2C_STATUS_OFFSET)
 #define I2C_DATA       (I2C_BASE + I2C_DATA_OFFSET)

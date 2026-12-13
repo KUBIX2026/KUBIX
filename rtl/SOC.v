@@ -3,7 +3,14 @@
 module SOC #(
     parameter UART_CLK_FREQ = 27000000,
     parameter UART_BAUD         = 57600,
-    parameter UART_DISPLAY_BAUD = 115200
+    parameter UART_DISPLAY_BAUD = 115200,
+    // Multijugador SIO: 1 = esta consola es el maestro, 0 = esclavo.
+    // Para sintetizar el esclavo se define SIO_ESCLAVO (make ... SIO_ROL=esclavo).
+`ifdef SIO_ESCLAVO
+    parameter SIO_MAESTRO       = 0
+`else
+    parameter SIO_MAESTRO       = 1
+`endif
 ) (
 
     input             clk,
@@ -57,7 +64,12 @@ module SOC #(
     output MAX7219_CLK,
     output MAX7219_CS,
 
-    output DISPLAY_TXD
+    output DISPLAY_TXD,
+
+    // Multijugador SIO (cable hacia la otra consola)
+    inout        sio_sc,    // reloj: sale en el maestro, entra en el esclavo
+    output       sio_so,    // datos hacia la otra consola
+    input        sio_si     // datos desde la otra consola
 );
 
 
@@ -73,6 +85,10 @@ module SOC #(
   wire nes_interrupt_request;
   wire [31:0] ps2_dout;
   wire ps2_interrupt_request;
+  wire [7:0]  nes_botones;   // estado del NES para el multijugador
+  wire [7:0]  ps2_botones;   // estado del teclado para el multijugador
+  wire [31:0] sio_dout;
+  wire        sio_sc_o;
   wire mouse_interrupt_request;
 
   // IRQ del CPU: OR de las fuentes de interrupción
@@ -173,7 +189,8 @@ module SOC #(
       .nes_latch(nes_latch),
       .nes_clock(nes_clock),
       .nes_data(nes_data),
-      .interrupt_request(nes_interrupt_request)
+      .interrupt_request(nes_interrupt_request),
+      .buttons_out(nes_botones)
     );
 
   // AV = ciclos de clk por periodo del PS/2 mas lento (10 kHz). Se deriva de
@@ -196,7 +213,8 @@ module SOC #(
       .d_out(ps2_dout),
       .data_ps2(ps2_dat),
       .clk_ps2(ps2_clk),
-      .interrupt_request(ps2_interrupt_request)
+      .interrupt_request(ps2_interrupt_request),
+      .buttons_out(ps2_botones)
     );
 
   wire [31:0] i2c_dout;
@@ -318,6 +336,36 @@ module SOC #(
   );
 
 
+  // ============== Multijugador SIO ==============
+  // Manda solo el estado del NES y del teclado a la otra consola por 3 pines
+  // y deja el de la otra en 0x004B0010 (NES) y 0x004B0014 (teclado).
+  // El maestro genera SC (100 kHz); en el esclavo el pin SC queda como entrada.
+  perip_sio #(
+      .IS_MASTER(SIO_MAESTRO),
+`ifdef ICE_BREAKER
+      .CLK_HZ(12000000)
+`else
+      .CLK_HZ(UART_CLK_FREQ)
+`endif
+    ) sio0 (
+      .clk(clk),
+      .reset(!cpu_resetn),
+      .d_in(mem_wdata),
+      .cs(cs[2]),
+      .addr(mem_addr[4:0]),
+      .rd(rd),
+      .wr(wr),
+      .d_out(sio_dout),
+      .nes_local(nes_botones),
+      .ps2_local(ps2_botones),
+      .sc_o(sio_sc_o),
+      .sc_i(sio_sc),
+      .so(sio_so),
+      .si(sio_si)
+    );
+
+  assign sio_sc = SIO_MAESTRO ? sio_sc_o : 1'bz;
+
   // ============== Decodificador de direcciones ==============
   always @* begin
     if (flash_sel) cs = 11'b00000000000;
@@ -332,6 +380,7 @@ module SOC #(
         16'h0041: cs = 11'b00000000010; // UART pantallas (cs[1])
         16'h0049: cs=  11'b01000000000; // NES         (cs[9])
         16'h004A: cs = 11'b10000000000; // MAX7219 (cs[10])
+        16'h004B: cs = 11'b00000000100; // SIO multijugador (cs[2])
         default:  cs = 11'b00000000001; // RAM         (cs[0])
       endcase
   end
@@ -348,6 +397,7 @@ module SOC #(
       11'b01000000000: mem_rdata = nes_dout;    // NES
       11'b00000000010: mem_rdata = uart_display_dout;
       11'b10000000000: mem_rdata = max7219_dout;
+      11'b00000000100: mem_rdata = sio_dout;    // SIO multijugador
       default:       mem_rdata = RAM_rdata;
     endcase
   end

@@ -61,6 +61,11 @@ PS2_OBJS += Recepcion_verilog/TIMEOUT_PS2.v Recepcion_verilog/controlTIMEOUT_PS2
 PS2_OBJS += IdentificarTrama_verilog/ID_trama.v
 COMM_OBJS += $(addprefix $(PS2_DIR)/,$(PS2_OBJS))
 
+# Multijugador SIO: manda el NES y el teclado a la otra consola (0x004B0000)
+SIO_DIR  = cores/sio
+SIO_OBJS = sio_timing.v sio_ctrl.v sio_tx.v sio_count.v sio_rx.v sio_top.v perip_sio.v
+COMM_OBJS += $(addprefix $(SIO_DIR)/,$(SIO_OBJS))
+
 MOUSE_DIR = cores/ps2_mouse
 MOUSE_CORE_SOURCES = $(sort $(wildcard $(MOUSE_DIR)/TOP/*.v $(MOUSE_DIR)/TOP/*/*.v))
 MOUSE_GENERATED_RTL = $(BUILD_DIR)/ps2_mouse/mouse_rtl.v

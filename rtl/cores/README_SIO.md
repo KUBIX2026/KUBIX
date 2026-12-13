@@ -65,12 +65,12 @@ Con cuatro pantallas se forman dos parejas fijas, cada una con su propio cable: 
 
 | Señal | Pin | Conexión |
 |---|---|---|
-| `sio_sc` | 82 | SC del maestro → SC del esclavo |
-| `sio_so` | 81 | SO de una → SI de la otra |
-| `sio_si` | 80 | SI de una ← SO de la otra |
+| `sio_sc` | 72 | SC del maestro → SC del esclavo |
+| `sio_so` | 73 | SO de una → SI de la otra |
+| `sio_si` | 74 | SI de una ← SO de la otra |
 | GND | GND | GND ↔ GND |
 
-Estos pines están en el mismo banco que los del NES y el PS/2 (83 a 86). `sio_sc` y `sio_si` tienen pull-up.
+Estos pines quedan al lado de los del NES (75 a 77). `sio_sc` y `sio_si` tienen pull-up.
 
 ## Prueba
 
@@ -100,8 +100,9 @@ Para revisarlo en simulación, armé dos consolas completas a 27 MHz (el esclavo
 
 ## Recursos (Tang Nano 9K, 27 MHz)
 
-| | LUT4 | DFF | IOB | Fmax |
-|---|---|---|---|---|
-| SoC sin SIO | 3047 / 8640 | 920 / 6480 | 28 | 64,6 MHz |
-| SoC maestro | 3310 / 8640 | 1195 / 6480 | 31 | 93,1 MHz |
-| SoC esclavo | 3152 / 8640 | 1174 / 6480 | 30 | 77,9 MHz |
+SoC completo de main con el SIO (13 de diciembre):
+
+| | LUT4 | DFF | Fmax |
+|---|---|---|---|
+| SoC maestro | 4527 / 8640 | 2023 / 6480 | 59,9 MHz |
+| SoC esclavo | 4322 / 8640 | 2002 / 6480 | 61,6 MHz |

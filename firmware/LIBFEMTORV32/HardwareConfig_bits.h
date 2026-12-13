@@ -2,10 +2,11 @@
 /* Decoder address scheme - each device gets 64KB aligned base address */
 
 // Device base addresses (matching RTL SOC.v mem_addr[31:16] decoder)
-#define UART_BASE     0x00400000
+#define UART_BASE     0x0040000
+#define UART_SCREEN   0x00410000
 #define I2S_BASE      0x00460000
 #define HUB75_BASE    0x00470000
-#define I2C_BASE      0x00460000
+#define I2C_BASE      0x00450000
 #define PS2_BASE      0x00480000
 #define NES_BASE      0x00490000
 #define SIO_BASE      0x004B0000
@@ -57,6 +58,8 @@
 // Full register addresses (base + offset)
 #define UART_DATA      (UART_BASE + UART_DATA_OFFSET)
 #define UART_CTRL      (UART_BASE + UART_CTRL_OFFSET)
+#define UART_SCREEN_DATA (UART_SCREEN + UART_DATA_OFFSET)
+#define UART_SCREEN_CTRL (UART_SCREEN + UART_CTRL_OFFSET)
 #define HUB75_CTRL     (HUB75_BASE + 0x00)
 #define PS2_CTRL       (PS2_BASE + 0x00)
 #define PS2_DATA       (PS2_BASE + PS2_DATA_OFFSET)
@@ -71,8 +74,8 @@
 #define I2C_DATA       (I2C_BASE + I2C_DATA_OFFSET)
 #define I2C_PRESCALER  (I2C_BASE + I2C_PRESCALER_OFFSET)
 #define PS2_MOUSE_INIT    (PS2_MOUSE_BASE + 0x0C)
-#define PS2_MOUSE_DATA    (PS2_MOUSE_BASE + 0x10)
-#define PS2_MOUSE_DONE    (PS2_MOUSE_BASE + 0x14)
+#define PS2_MOUSE_DATA    (PS2_MOUSE_BASE + 0x10) // Reading acknowledges the pending event
+#define PS2_MOUSE_DONE    (PS2_MOUSE_BASE + 0x14) // Sticky interrupt-pending status
 #define PS2_MOUSE_PACKETS (PS2_MOUSE_BASE + 0x18)
 
 #define HW_CONFIG_RAM      (0x004D0000 + HW_CONFIG_RAM_OFFSET)

@@ -3,24 +3,14 @@
 
 #define MMIO32(address) (*(volatile uint32_t *)(uintptr_t)(address))
 
-uint32_t ps2_mouse_init(void) {
-    uint32_t last_packet = MMIO32(PS2_MOUSE_PACKETS);
+void ps2_mouse_init(void) {
     MMIO32(PS2_MOUSE_INIT) = 1;
-    return last_packet;
 }
 
-int ps2_mouse_poll(uint32_t *last_packet, uint8_t *buttons) {
-    uint32_t packet;
-    uint8_t sample;
+int ps2_mouse_interrupt_pending(void) {
+    return (MMIO32(PS2_MOUSE_DONE) & 1u) != 0;
+}
 
-    do {
-        packet = MMIO32(PS2_MOUSE_PACKETS);
-        if (packet == *last_packet)
-            return 0;
-        sample = (uint8_t)MMIO32(PS2_MOUSE_DATA);
-    } while (packet != MMIO32(PS2_MOUSE_PACKETS));
-
-    *last_packet = packet;
-    *buttons = sample;
-    return 1;
+uint8_t ps2_mouse_read_event(void) {
+    return (uint8_t)MMIO32(PS2_MOUSE_DATA);
 }

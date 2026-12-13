@@ -7,7 +7,8 @@
 
 module peripheral_nes #(
   parameter CLK_FREQ  = 27_000_000,
-  parameter PERIOD_US = 2000             
+  parameter PERIOD_US = 5000,
+  parameter HALF_US  = 200             
 ) (
   input             clk,
   input             reset,
@@ -74,7 +75,7 @@ module peripheral_nes #(
     .start_read (start_read)
   );
 
-  nes_driver #(.CLK_FREQ(CLK_FREQ)) nes_0 (
+  nes_driver #(.CLK_FREQ(CLK_FREQ), .HALF_US(HALF_US)) nes_0 (
     .clk_in     (clk),
     .rst_n      (rst_n),
     .start_read (start_read),

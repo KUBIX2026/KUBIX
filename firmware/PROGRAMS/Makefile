@@ -7,6 +7,10 @@ all:
 
 everything: $(ALL_PROGRAMS)
 
+.PHONY: eeprom
+eeprom: include/i2_eeprom.h ../LIBFEMTORV32/HardwareConfig_bits.h $(RVGCC)
+	$(RVGCC) $(RVCFLAGS) -x c -fsyntax-only $<
+
 ifeq ($(BOARD),icebreaker)
 ICEBREAKER_PMOD ?= i2c
 ifeq ($(ICEBREAKER_PMOD),i2c)

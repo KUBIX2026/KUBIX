@@ -9,14 +9,18 @@ static const uint8_t *p   = 0;   /* siguiente muestra a enviar */
 static const uint8_t *fin = 0;   /* una despues de la ultima */
 static int listo = 0;            /* 1 tras sonido_iniciar() */
 
-void sonido_iniciar(void)
+int sonido_iniciar(void)
 {
     if (listo)
-        return;
-    i2s_config(DIV_SONIDO);      /* programa CLKDIV y deja la FIFO limpia */
-    i2s_start();                 /* EN = 1 */
+        return 0;
+    int result = i2s_config(DIV_SONIDO);
+    if (result != 0)
+        return result;
     p = fin = 0;
     listo = 1;
+    audio_servicio();            /* precarga silencio antes del primer frame */
+    i2s_start();                 /* EN = 1 */
+    return 0;
 }
 
 void sonido_reproducir(const uint8_t *muestras, uint32_t n)

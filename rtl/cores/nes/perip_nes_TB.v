@@ -5,7 +5,6 @@
 module perip_nes_TB;
 
   localparam CLK_FREQ   = 1_000_000;
-  localparam DAV_CYCLES = CLK_FREQ / 100000;
 
   reg         clk = 1'b0;
   reg         reset = 1'b1;
@@ -75,39 +74,6 @@ module perip_nes_TB;
     end
   endtask
 
-  // Espera a que baje la interrupcion
-  task wait_fall;
-    integer n;
-    begin
-      n = 0;
-      while (interrupt_request && n < 1000) begin
-        @(posedge clk); n = n + 1;
-      end
-    end
-  endtask
-
-  // Monitor: cada pulso de interrupt_request debe durar exactamente DAV_CYCLES ciclos
-  integer width = 0;
-  integer pulses = 0;
-  reg     prev_irq = 1'b0;
-  always @(posedge clk) begin
-    #1;
-    if (reset) begin
-      width = 0; prev_irq = 1'b0;
-    end else begin
-      if (interrupt_request) width = width + 1;
-      if (prev_irq && !interrupt_request) begin
-        pulses = pulses + 1;
-        if (width != DAV_CYCLES) begin
-          errors = errors + 1;
-          $display("ERROR: pulso %0d dura %0d ciclos, esperado %0d", pulses, width, DAV_CYCLES);
-        end
-        width = 0;
-      end
-      prev_irq = interrupt_request;
-    end
-  end
-
   reg [31:0] v;
 
   initial begin
@@ -118,17 +84,17 @@ module perip_nes_TB;
     repeat (4) @(posedge clk);
     @(negedge clk); reset = 1'b0;
     read_reg(5'h10, v); check(v, 32'h0, "BUTTONS tras reset");
-    read_reg(5'h14, v); check(v, 32'h0, "DONE tras reset");
+    check({31'b0, interrupt_request}, 32'h0, "IRQ tras reset");
 
     // ---- Primera lectura: A + Select + Right = 0x85 ----
     pad_btn = 8'h85;
     wait_irq();
-    // interrupcion independiente de cs (cs=0 en este momento)
-    check({31'b0, interrupt_request}, 32'h1, "irq con cs=0");
-    read_reg(5'h14, v); check(v, 32'h1, "DONE durante el pulso");
-    wait_fall();
-    read_reg(5'h14, v); check(v, 32'h0, "DONE tras el pulso (no persistente)");
+    check({31'b0, interrupt_request}, 32'h1, "IRQ pendiente con cs=0");
+    read_reg(5'h14, v);
+    check(v, 32'h0, "offset no implementado");
+    check({31'b0, interrupt_request}, 32'h1, "lectura ajena no limpia IRQ");
     read_reg(5'h10, v); check(v, 32'h85, "BUTTONS = 0x85");
+    check({31'b0, interrupt_request}, 32'h0, "lectura BUTTONS limpia IRQ");
 
     // ---- Offsets no decodificados leen 0; cs=0 conserva d_out ----
     read_reg(5'h04, v); check(v, 32'h0, "offset 0x04 sin registro");
@@ -148,20 +114,23 @@ module perip_nes_TB;
 
     // ---- Cambio de botones: todos, luego ninguno ----
     pad_btn = 8'hFF;
-    wait_irq(); wait_fall();
+    wait_irq();
     read_reg(5'h10, v); check(v, 32'hFF, "BUTTONS = 0xFF");
+    check({31'b0, interrupt_request}, 32'h0, "ACK de IRQ para 0xFF");
     pad_btn = 8'h00;
-    wait_irq(); wait_fall();
+    wait_irq();
     read_reg(5'h10, v); check(v, 32'h00, "BUTTONS = 0x00");
+    check({31'b0, interrupt_request}, 32'h0, "ACK de IRQ para 0x00");
 
     // ---- Los 8 bits, uno a uno ----
     begin : un_boton
       integer b;
       for (b = 0; b < 8; b = b + 1) begin
         pad_btn = 8'h01 << b;
-        wait_irq(); wait_fall();
+        wait_irq();
         read_reg(5'h10, v);
         check(v, 32'h1 << b, "boton individual");
+        check({31'b0, interrupt_request}, 32'h0, "ACK de IRQ individual");
       end
     end
 
@@ -170,12 +139,7 @@ module perip_nes_TB;
     repeat (3) @(posedge clk);
     @(negedge clk); reset = 1'b0;
     read_reg(5'h10, v); check(v, 32'h0, "BUTTONS tras reset intermedio");
-
-    $display("pulsos de interrupcion medidos: %0d (cada uno de ancho DAV_CYCLES)", pulses);
-    if (pulses < 11) begin
-      errors = errors + 1;
-      $display("ERROR: se esperaban al menos 11 pulsos");
-    end
+    check({31'b0, interrupt_request}, 32'h0, "IRQ tras reset intermedio");
     if (errors == 0) $display("PRUEBA OK: peripheral_nes");
     else             $display("PRUEBA FALLIDA: %0d errores", errors);
     $finish;

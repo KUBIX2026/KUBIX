@@ -10,7 +10,8 @@
 // reinicia limpio. El flag "half" distingue el segundo tramo de 6 us (12 us).
 // ---------------------------------------------------------------------------
 module nes_timer #(
-    parameter CLK_FREQ = 27_000_000          // Hz (Tang Nano 9K: 27 MHz)
+    parameter CLK_FREQ = 27_000_000,          // Hz (Tang Nano 9K: 27 MHz)
+    parameter HALF_US  = 200                 // semiperiodo de clock en us; el latch dura el doble      
 )(
     input  wire clk_in,
     input  wire rst_n,
@@ -19,7 +20,7 @@ module nes_timer #(
     output wire time_done_latch
 );
     // Ciclos de reloj en 6 us (27 MHz -> 162)
-    localparam integer CLK_CYC = (CLK_FREQ / 1000) * 6 / 1000;
+    localparam integer CLK_CYC = (CLK_FREQ / 1000) * HALF_US / 1000;
 
     reg [15:0] count = 16'd0;
     reg        half  = 1'b0;
@@ -38,7 +39,7 @@ module nes_timer #(
         end
     end
 
-    assign time_done_clk   = tick;           // 6 us
-    assign time_done_latch = tick & half;    // 12 us
+    assign time_done_clk   = tick;           // HALF_US
+    assign time_done_latch = tick & half;    // 2 HALF_US
 
 endmodule

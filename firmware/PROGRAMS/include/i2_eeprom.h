@@ -36,7 +36,8 @@ typedef enum {
     HW_I2C_TIMEOUT = -1,
     HW_I2C_NACK    = -2,
     HW_I2C_ARG     = -3,
-    HW_I2C_STATE   = -4
+    HW_I2C_STATE   = -4,
+    HW_I2C_MULTIPLE = -5
 } hw_i2c_result_t;
 
 /*
@@ -290,9 +291,9 @@ static inline int i2c_init(uint32_t clk_hz)
     return kubix_hw_i2c_init(clk_hz);
 }
 
-static inline int eeprom_probe(void)
+static inline int kubix_eeprom_probe_at(uint8_t device)
 {
-    int result = kubix_hw_i2c_start((uint8_t)EEPROM_ADDR, 0u);
+    int result = kubix_hw_i2c_start(device, 0u);
 
     if (result == HW_I2C_OK)
         result = kubix_hw_i2c_stop();
@@ -300,12 +301,41 @@ static inline int eeprom_probe(void)
     return result;
 }
 
-static inline int kubix_eeprom_wait_write(void)
+static inline int eeprom_probe(void)
+{
+    return kubix_eeprom_probe_at(EEPROM_ADDR);
+}
+
+/* Busca una unica respuesta entre 0x50 y 0x57 tras i2c_init().
+ * Solo publica la direccion de 7 bits cuando devuelve HW_I2C_OK. */
+static inline int eeprom_detect(uint8_t *device)
+{
+    if (device == NULL)
+        return HW_I2C_ARG;
+
+    uint8_t found = 0;
+    for (uint8_t addr = 0x50; addr <= 0x57; ++addr) {
+        int rc = kubix_eeprom_probe_at(addr);
+        if (rc == HW_I2C_NACK)
+            continue;
+        if (rc != HW_I2C_OK)
+            return rc;
+        if (found)
+            return HW_I2C_MULTIPLE;
+        found = addr;
+    }
+    if (!found)
+        return HW_I2C_NACK;
+    *device = found;
+    return HW_I2C_OK;
+}
+
+static inline int kubix_eeprom_wait_write(uint8_t device)
 {
     for (unsigned attempt = 0;
          attempt < KUBIX_EEPROM_ACK_ATTEMPTS;
          ++attempt) {
-        int result = eeprom_probe();
+        int result = kubix_eeprom_probe_at(device);
 
         if (result != HW_I2C_NACK)
             return result;
@@ -314,9 +344,9 @@ static inline int kubix_eeprom_wait_write(void)
     return HW_I2C_TIMEOUT;
 }
 
-static inline int kubix_eeprom_set_pointer(uint16_t addr)
+static inline int kubix_eeprom_set_pointer(uint8_t device, uint16_t addr)
 {
-    int result = kubix_hw_i2c_start((uint8_t)EEPROM_ADDR, 0u);
+    int result = kubix_hw_i2c_start(device, 0u);
 
     /* AT24C256 recibe primero el byte alto y despues el byte bajo. */
     if (result == HW_I2C_OK)
@@ -328,12 +358,12 @@ static inline int kubix_eeprom_set_pointer(uint16_t addr)
     return result;
 }
 
-static inline int eeprom_write(uint16_t addr, uint8_t dato)
+static inline int eeprom_write_at(uint8_t device, uint16_t addr, uint8_t dato)
 {
-    if (addr >= EEPROM_SIZE)
+    if (device < 0x50 || device > 0x57 || addr >= EEPROM_SIZE)
         return HW_I2C_ARG;
 
-    int result = kubix_eeprom_set_pointer(addr);
+    int result = kubix_eeprom_set_pointer(device, addr);
 
     if (result == HW_I2C_OK)
         result = kubix_hw_i2c_write_byte(dato);
@@ -342,9 +372,14 @@ static inline int eeprom_write(uint16_t addr, uint8_t dato)
         result = kubix_hw_i2c_stop();
 
     if (result == HW_I2C_OK)
-        result = kubix_eeprom_wait_write();
+        result = kubix_eeprom_wait_write(device);
 
     return result;
+}
+
+static inline int eeprom_write(uint16_t addr, uint8_t dato)
+{
+    return eeprom_write_at(EEPROM_ADDR, addr, dato);
 }
 
 static inline int kubix_eeprom_valid_range(uint16_t addr,
@@ -377,21 +412,21 @@ static inline int eeprom_write_block(uint16_t addr,
     return HW_I2C_OK;
 }
 
-static inline int eeprom_read_block(uint16_t addr,
-                                    uint8_t *datos,
-                                    size_t count)
+static inline int eeprom_read_at(uint8_t device, uint16_t addr,
+                                       uint8_t *datos, size_t count)
 {
-    if (!kubix_eeprom_valid_range(addr, datos, count))
+    if (device < 0x50 || device > 0x57 ||
+        !kubix_eeprom_valid_range(addr, datos, count))
         return HW_I2C_ARG;
 
     if (count == 0u)
         return HW_I2C_OK;
 
-    int result = kubix_eeprom_set_pointer(addr);
+    int result = kubix_eeprom_set_pointer(device, addr);
 
     /* START repetido: pasa de enviar direccion interna a recibir datos. */
     if (result == HW_I2C_OK)
-        result = kubix_hw_i2c_start((uint8_t)EEPROM_ADDR, 1u);
+        result = kubix_hw_i2c_start(device, 1u);
 
     for (size_t n = 0; (n < count) && (result == HW_I2C_OK); ++n) {
         uint8_t last = (n + 1u == count) ? 1u : 0u;
@@ -399,6 +434,11 @@ static inline int eeprom_read_block(uint16_t addr,
     }
 
     return result;
+}
+
+static inline int eeprom_read_block(uint16_t addr, uint8_t *datos, size_t count)
+{
+    return eeprom_read_at(EEPROM_ADDR, addr, datos, count);
 }
 
 static inline int eeprom_read(uint16_t addr, uint8_t *dato)

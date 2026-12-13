@@ -10,7 +10,8 @@
 // Salidas  : latch, clock, ready, buttons[7:0]
 // ---------------------------------------------------------------------------
 module nes_driver #(
-    parameter CLK_FREQ = 27_000_000
+    parameter CLK_FREQ = 27_000_000,
+    parameter HALF_US  = 200
 )(
     input  wire       clk_in,
     input  wire       rst_n,
@@ -41,7 +42,7 @@ module nes_driver #(
         .cnt_en          (cnt_en)
     );
 
-    nes_timer #(.CLK_FREQ(CLK_FREQ)) u_timer (
+    nes_timer #(.CLK_FREQ(CLK_FREQ), .HALF_US(HALF_US)) u_timer (
         .clk_in          (clk_in),
         .rst_n           (rst_n),
         .time_rst        (time_rst),

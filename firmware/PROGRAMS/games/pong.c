@@ -11,6 +11,8 @@
 #define BALL_SPEED_FIRST 3
 #define BALL_SPEED_LAST 9
 #define POINTS_TO_WIN 12
+#define BUTTON_UP_MASK (1u << 4)
+#define BUTTON_DOWN_MASK (1u << 5)
 /* Keep the serve pause short so the first rally visibly starts at once. */
 #define SERVE_DELAY_FRAMES 0
 
@@ -41,6 +43,8 @@ static int game_over;
 static int needs_full_render;
 static GameMode pong_mode;
 static int pending_player_move;
+static uint8_t nes_buttons_state;
+static uint8_t ps2_buttons_state;
 
 static int clamp_paddle_y(int y) {
   if (y < 0)
@@ -88,9 +92,16 @@ static void reset_match(void) {
 
 void pong_init(GameMode mode) {
   pong_mode = mode;
+  nes_buttons_state = 0;
+  ps2_buttons_state = 0;
   cleanLayer(LAYER_BG);
   cleanLayer(LAYER_SPRITE);
   reset_match();
+}
+
+void pong_set_controller_state(uint8_t nes_buttons, uint8_t ps2_buttons) {
+  nes_buttons_state = nes_buttons;
+  ps2_buttons_state = ps2_buttons;
 }
 
 int pong_input(int key) {
@@ -100,14 +111,14 @@ int pong_input(int key) {
 
   /* The interrupt controller maps its two vertical buttons to RIGHT/LEFT.
    * Keep UP/DOWN too, so Pong also works with the normalized arrow input. */
-  if (key == BTN_UP || key == BTN_RIGHT) {
+  if (pong_mode == SINGLE && (key == BTN_UP || key == BTN_RIGHT)) {
     /* Queue movement; pong_update() consumes at most one step per game tick.
      * This keeps input and the ball/CPU on the same clock. */
     pending_player_move = -1;
     return GAME_DIRTY;
   }
 
-  if (key == BTN_DOWN || key == BTN_LEFT) {
+  if (pong_mode == SINGLE && (key == BTN_DOWN || key == BTN_LEFT)) {
     pending_player_move = 1;
     return GAME_DIRTY;
   }
@@ -183,14 +194,22 @@ void pong_update(void) {
     return;
   }
 
-  if (pending_player_move != 0) {
-    old_paddle_y = paddle_y;
-    paddle_y = clamp_paddle_y(paddle_y + pending_player_move * PADDLE_SPEED);
-    pending_player_move = 0;
-  }
-
+  old_paddle_y = paddle_y;
   old_right_y = right_y;
-  /* Only SINGLE uses the CPU. MULTI/LOCAL wait for the second FPGA state. */
+
+  if (pong_mode != SINGLE) {
+    int left_delta = !!(nes_buttons_state & BUTTON_DOWN_MASK) -
+                     !!(nes_buttons_state & BUTTON_UP_MASK);
+    int right_delta = !!(ps2_buttons_state & BUTTON_DOWN_MASK) -
+                      !!(ps2_buttons_state & BUTTON_UP_MASK);
+    paddle_y = clamp_paddle_y(paddle_y + left_delta * PADDLE_SPEED);
+    right_y = clamp_right_y(right_y + right_delta * PADDLE_SPEED);
+  } else if (pending_player_move != 0) {
+    paddle_y = clamp_paddle_y(paddle_y + pending_player_move * PADDLE_SPEED);
+  }
+  pending_player_move = 0;
+
+  /* SINGLE uses the CPU; MULTI and LOCAL use separate input devices. */
   if (pong_mode == SINGLE)
     move_cpu();
 

@@ -73,7 +73,7 @@ int sd_writesector(uint32_t sector, uint8_t* buffer, uint32_t sector_count); /* 
 #define IO_OUT(addr,val)  *(volatile uint32_t*)(addr)=(val)
 #define MMIO_REG32(addr)  (*(volatile uint32_t *)(addr))
 
-#define FEMTORV32_FREQ           12
+#define FEMTORV32_FREQ           27
 #define FEMTORV32_COUNTER_BITS    (IO_IN(HW_CONFIG_CPUINFO) & 127)
 
 /* Device detection */

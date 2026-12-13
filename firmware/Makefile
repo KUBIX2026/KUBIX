@@ -7,4 +7,4 @@ libs:
 	  @echo ==== Generated femtorv32 libs.
 
 terminal:
-	  for i in $(TERMS); do picocom -b 57600 $$i --imap lfcrlf,crcrlf --omap delbs,crlf --send-cmd "ascii-xfr -s -l 30 -n"; done
+	  for i in $(TERMS); do picocom -b 115200 $$i --imap lfcrlf,crcrlf --omap delbs,crlf --send-cmd "ascii-xfr -s -l 30 -n"; done

@@ -452,6 +452,29 @@ Después, desde `rtl/`, ejecuta el objetivo de la placa correspondiente
 - Objetivos de programa: `firmware/PROGRAMS/Makefile`.
 - Enlazadores: `firmware/CRT/baremetal.ld`, `firmware/CRT/spiflash_*.ld`.
 
+### EEPROM AT24C256 en Tang Nano 9K
+
+Desde la raíz de KUBIX, `make -C rtl eeprom` sintetiza el periférico para
+Gowin y comprueba el driver con el compilador RISC-V. La netlist queda en
+`rtl/build/eeprom/perip_i2c.json`. El SoC completo incorpora este mismo RTL.
+
+El controlador I²C de KUBIX está en `0x00450000`. SCL usa el pin 48
+y SDA el 49. La AT24C256 tiene 32 KiB, con direcciones internas de
+`0x0000` a `0x7FFF`. Con el reloj de 27 MHz, el driver configura SCL a 25 kHz.
+
+Desde el firmware, incluye `include/i2_eeprom.h` e inicializa el controlador
+con `i2c_init(27000000u)`. Después, `eeprom_detect(&device)` busca una única
+dirección I²C entre `0x50` y `0x57`. Declara `device` como `uint8_t` y
+comprueba que cada operación devuelva `HW_I2C_OK` antes de continuar.
+La detección devuelve `HW_I2C_NACK` si ninguna dirección responde y
+`HW_I2C_MULTIPLE` si responden varias.
+
+Usa `eeprom_write_at(device, offset, valor)` para escribir un byte y
+`eeprom_read_at(device, offset, buffer, cantidad)` para leer uno o varios.
+La escritura sondea la memoria hasta que termina su ciclo interno.
+Las funciones `eeprom_read`, `eeprom_write`, `eeprom_read_block` y
+`eeprom_write_block` usan la dirección fija `EEPROM_ADDR` (por defecto `0x50`).
+
 ### EEPROM AT24C256 en iCEBreaker
 
 Desde la raíz, `make -C rtl ICEBREAKER.all` sintetiza y programa el SoC y

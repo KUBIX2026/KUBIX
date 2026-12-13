@@ -25,7 +25,7 @@
 #include "i2s.h"
 
 #ifndef DIV_SONIDO
-#define DIV_SONIDO   49u      /* Fs = FCIA_FPGA/(32*49); ~17 kHz a 27 MHz */
+#define DIV_SONIDO   53u      /* Fs = FCIA_FPGA/(32*53); ~16 kHz a 27 MHz */
 #endif
 #ifndef SONIDO_NIVEL
 #define SONIDO_NIVEL 512u     /* muestras que audio_servicio() deja en la FIFO */
@@ -34,7 +34,7 @@
 /* Frecuencia de muestreo real [Hz] (solo informativa / para calcular duraciones). */
 #define SONIDO_FS     (FCIA_FPGA / (32u * DIV_SONIDO))
 
-void sonido_iniciar(void);                             /* programa DIV y arranca el I2S */
+int sonido_iniciar(void);                              /* 0 si programa DIV y arranca el I2S */
 void sonido_reproducir(const uint8_t *muestras, uint32_t n); /* dispara un sonido (reemplaza) */
 void sonido_parar(void);                               /* corta el sonido actual */
 int  sonido_sonando(void);                             /* 1 si hay algo sonando */

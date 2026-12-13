@@ -1,6 +1,7 @@
 module peripheral_uart#(
 	parameter          clk_freq = 25000000,
-	parameter          baud     = 115200
+	parameter          baud     = 115200,
+	parameter          FRACTIONAL_TICK = 0
 )(
     input clk,
     input rst,
@@ -52,7 +53,9 @@ end
 
 uart #(
 	.freq_hz(  clk_freq ),
-	.baud(     baud     )
+	.baud(     baud     ),
+	.FRACTIONAL_TICK(FRACTIONAL_TICK)
+
 )uart0(
 	.reset(    rst          ),
 	.clk(      clk          ),

@@ -70,12 +70,11 @@ MOUSE_DIR = cores/ps2_mouse
 MOUSE_CORE_SOURCES = $(sort $(wildcard $(MOUSE_DIR)/TOP/*.v $(MOUSE_DIR)/TOP/*/*.v))
 MOUSE_GENERATED_RTL = $(BUILD_DIR)/ps2_mouse/mouse_rtl.v
 MOUSE_OBJS = $(MOUSE_GENERATED_RTL) $(MOUSE_DIR)/peripheral_ps2_mouse_mmio.v
-# PS/2 mouse: espacio de memoria reservado en SOC.v (0x0044), periferico NO
-# instanciado todavia. No se anade a COMM_OBJS; se deja la definicion de las
-# fuentes para cuando se reintegre.
+COMM_OBJS += $(MOUSE_OBJS)
 
 # I2C e I2S van siempre en el SoC (direcciones 0x0045 y 0x0046).
-COMM_OBJS += cores/I2C/perip_i2c.v cores/I2C/peripheral_i2c.v cores/I2C/i2c_master_core.v
+I2C_SOURCES = cores/I2C/perip_i2c.v cores/I2C/peripheral_i2c.v cores/I2C/i2c_master_core.v
+COMM_OBJS += $(I2C_SOURCES)
 I2S_OBJS = perip_i2s.v ctrl_i2s.v div_i2s.v fifo_i2s.v shr_i2s.v slot_i2s.v
 COMM_OBJS += $(addprefix cores/i2s/,$(I2S_OBJS))
 
@@ -152,6 +151,14 @@ svg_flash: $(FLASH_OBJS)
 	netlistsvg ${TARGET}.json -o ${TARGET}_flash.svg
 	yosys -p "prep -top ${TARGET} -flatten; write_json ${TARGET}_flat.json" ${FLASH_OBJS}
 	netlistsvg ${TARGET}_flat.json -o ${TARGET}_flat_flash.svg
+
+.PHONY: eeprom
+eeprom: $(BUILD_DIR)/eeprom/perip_i2c.json
+	$(MAKE) -C ../firmware/PROGRAMS eeprom
+
+$(BUILD_DIR)/eeprom/perip_i2c.json: $(I2C_SOURCES)
+	mkdir -p "$(@D)"
+	yosys -Q -T -q -p 'read_verilog $^; synth_gowin -top perip_i2c; check -assert; write_json "$@"'
 
 # ---- Genérico ---------------------------------------------------------------
 # configure se define en boards/gowin/gowin_tang_nano_20k.mk

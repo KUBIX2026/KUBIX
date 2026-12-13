@@ -4,7 +4,8 @@
 //-----------------------------------------------------
 module uart #(
 	parameter          freq_hz = 27000000,
-	parameter          baud    = 115200
+	parameter          baud    = 115200,
+	parameter FRACTIONAL_TICK = 0
 ) (
 	input              reset,
 	input              clk,
@@ -21,29 +22,56 @@ module uart #(
 	output reg         tx_busy
 );
 
+
 parameter divisor = freq_hz/baud/16;
 
 //-----------------------------------------------------------------
 // enable16 generator
 //-----------------------------------------------------------------
-reg [15:0] enable16_counter;
 
-wire    enable16;
-assign  enable16 = (enable16_counter == 0);
+wire enable16;
 
-always @(posedge clk)
-begin
-	if (reset) begin
-		enable16_counter <= divisor-1;
-	end else begin
-		enable16_counter <= enable16_counter - 1;
-		if (enable16_counter == 0) begin
-			enable16_counter <= divisor-1;
-		end
-	end
-end
+generate
+    if (FRACTIONAL_TICK) begin : gen_fractional
 
-//-----------------------------------------------------------------
+        localparam TICK_RATE = baud * 16;
+        localparam WIDTH = $clog2(freq_hz + TICK_RATE);
+
+        reg [WIDTH-1:0] phase;
+
+        wire [WIDTH-1:0] phase_sum =
+            phase + TICK_RATE;
+
+        assign enable16 = (phase_sum >= freq_hz);
+
+        always @(posedge clk) begin
+            if (reset)
+                phase <= 0;
+            else if (enable16)
+                phase <= phase_sum - freq_hz;
+            else
+                phase <= phase_sum;
+        end
+
+    end else begin : gen_integer
+
+        reg [15:0] enable16_counter;
+
+        assign enable16 = (enable16_counter == 0);
+
+        always @(posedge clk) begin
+            if (reset)
+                enable16_counter <= divisor - 1;
+            else if (enable16_counter == 0)
+                enable16_counter <= divisor - 1;
+            else
+                enable16_counter <= enable16_counter - 1;
+        end
+
+    end
+endgenerate
+
+//-------------------------------------------------------------
 // syncronize uart_rxd
 //-----------------------------------------------------------------
 reg uart_rxd1;

@@ -1,5 +1,8 @@
-// Adaptador de control: conserva intactos TOP y el wrapper del ZIP.
-module peripheral_ps2_mouse_mmio #(parameter CLK_MHZ=27)(
+// Adaptador MMIO para el mouse PS/2. Un desplazamiento de un conteo ya genera una direccion.
+module peripheral_ps2_mouse_mmio #(
+ parameter CLK_MHZ = 27,
+ parameter integer UMBRAL_XY = 0
+)(
  input clk, reset, cs, rd, wr,
  input [4:0] addr,
  input [31:0] d_in,
@@ -48,7 +51,7 @@ module peripheral_ps2_mouse_mmio #(parameter CLK_MHZ=27)(
                 pending_selected ? pending_read : core_dout;
  assign interrupt_request = irq_pending;
 
- peripheral_ps2_mouse #(.CLK_MHZ(CLK_MHZ)) core (
+ peripheral_ps2_mouse #(.CLK_MHZ(CLK_MHZ), .UMBRAL_XY(UMBRAL_XY)) core (
    .clk(clk),.reset(reset),.ps2_init(ps2_init),
    .d_in(d_in[15:0]),.cs(cs),.addr(addr),.rd(rd),.wr(wr),
    .d_out(core_dout),.done(done),.data_ps2(data_ps2),.clk_ps2(clk_ps2)

@@ -95,9 +95,13 @@ SIM_OBJS    =
 # SPRAM wrapper (which needs the SB_SPRAM256KA primitive) is not needed.
 SIM_DUT_OBJS = $(filter-out cores/spram/ice40up5k_spram.v,$(COMM_OBJS))
 
-.PHONY: sim_quark sim_irq sim_quark_flash sim_verilator sim_post_syn_quark sim_post_syn_quark_efx svg svg_flash configure led_panel_assets clean
+.PHONY: sim_quark sim_irq sim_quark_flash sim_verilator sim_post_syn_quark sim_post_syn_quark_efx sim_ps2_mouse svg svg_flash configure led_panel_assets clean
 
 # ---- Simulación -------------------------------------------------------------
+sim_ps2_mouse: $(MOUSE_OBJS) $(MOUSE_DIR)/mouse_tb.v
+	iverilog -g2012 -s mouse_tb -o "$(BUILD_DIR)/ps2_mouse/mouse_tb" $^
+	vvp "$(BUILD_DIR)/ps2_mouse/mouse_tb"
+
 sim_quark:
 	mkdir -p "$(SIM_QUARK_BUILD_DIR)"
 	iverilog -g2012 -DBENCH -s bench -o "$(SIM_QUARK_BUILD_DIR)/sim_quark" bench_quark.v $(SIM_DUT_OBJS)

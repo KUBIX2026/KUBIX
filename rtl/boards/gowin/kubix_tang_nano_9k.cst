@@ -74,7 +74,7 @@ IO_PORT "ps2_clk" IO_TYPE=LVCMOS33 PULL_MODE=UP;
 IO_LOC "ps2_dat" 83;
 IO_PORT "ps2_dat" IO_TYPE=LVCMOS33 PULL_MODE=UP;
 
-// ---- PS/2 mouse (desconectar la microSD mientras se usa el mouse) ----
+// ---- PS/2 mouse (GPIO de 3.3 V del conector lateral) ----
 IO_LOC "mouse_ps2_clk" 31;
 IO_PORT "mouse_ps2_clk" IO_TYPE=LVCMOS33 PULL_MODE=UP;
 IO_LOC "mouse_ps2_dat" 32;

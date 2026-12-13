@@ -1,7 +1,13 @@
 #pragma once
-#include "../include/hub75.h"
 #include "../assets.h"
-void roadF_init();
+#include "../include/hub75.h"
+#include "../include/text.h"
+#include "../roadf_assets.h"
+
+void roadF_init(GameMode mode);
 int roadF_input(int key);
-void roadF_render();
-void roadF_mode_menu();
+int roadF_tick(void);
+void roadF_render(void);
+void roadF_mode_menu(void);
+void roadF_pause(void);
+void roadF_over(void);

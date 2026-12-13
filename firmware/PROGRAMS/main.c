@@ -1,6 +1,8 @@
 #include "assets.c"
 #include "assets.h"
 #include "menu_assets.h"
+#include "include/kubix_botones.h"
+#include "games/breakout.c"
 #include "games/tetris.c"
 #include "games/pong.c"
 #include "games/pong.h"
@@ -13,6 +15,13 @@
 #include "include/hub75.h"
 #include "include/text.h"
 #include <stdint.h>
+#include "include/M5STACK.c"
+#define KUBIX_MAX7219_IMPLEMENTATION
+#include "include/max7219.h"
+#include "ps2_mouse.h"
+
+/* Los puntajes se guardan en la EEPROM. */
+#define SCORES_USE_EEPROM 1
 
 #ifdef SCORES_USE_EEPROM
 #include "include/i2_eeprom.h"
@@ -20,9 +29,9 @@
 
 #define SCORE_TOP_N 5
 #define SCORE_NAME_LEN 3
-#define SCORE_GAME_COUNT 3
+#define SCORE_GAME_COUNT 6
 #define SCORE_EEPROM_MAGIC 0x53u
-#define SCORE_EEPROM_VERSION 1u
+#define SCORE_EEPROM_VERSION 2u
 #define SCORE_EEPROM_BASE 0x0000u
 #define SCORE_EEPROM_HEADER_SIZE 2u
 #define SCORE_EEPROM_ENTRY_SIZE 8u
@@ -30,8 +39,14 @@
 enum {
   SCORE_GAME_TETRIS = 0,
   SCORE_GAME_SNAKE = 1,
-  SCORE_GAME_SPACE_INVADERS = 2
+  SCORE_GAME_SPACE_INVADERS = 2,
+  SCORE_GAME_ROADF = 3,
+  SCORE_GAME_BREAKOUT = 4,
+  SCORE_GAME_PONG = 5
 };
+
+/* Road Fighter se gana con menos tiempo: se guarda al reves. */
+#define ROADF_BASE 100000u
 
 typedef struct {
   char name[SCORE_NAME_LEN];
@@ -60,6 +75,12 @@ static int score_game_id(int game) {
     return SCORE_GAME_SNAKE;
   case SPACE_INVADERS:
     return SCORE_GAME_SPACE_INVADERS;
+  case ROADF:
+    return SCORE_GAME_ROADF;
+  case BREAKOUT:
+    return SCORE_GAME_BREAKOUT;
+  case PONG:
+    return SCORE_GAME_PONG;
   default:
     return -1;
   }
@@ -153,6 +174,8 @@ static void score_submit(int game, const char name[SCORE_NAME_LEN],
   for (int i = 0; i < SCORE_NAME_LEN; i++)
     score_table[game][row].name[i] = name[i];
   score_table[game][row].score = score;
+  if (row == 0)
+    kubix_led_record();
   score_save();
 }
 
@@ -184,7 +207,10 @@ static void draw_score_screen(void) {
     line[1] = score_table[game][row].name[1];
     line[2] = score_table[game][row].name[2];
     line[3] = ' ';
-    score_append_fixed_number(&line[4], score_table[game][row].score);
+    uint32_t value = score_table[game][row].score;
+    if (game == SCORE_GAME_ROADF && value)
+      value = ROADF_BASE - value; /* segundos */
+    score_append_fixed_number(&line[4], value);
     text_draw(LAYER_SPRITE, first_x, y, line, COLOR_WHITE, 1);
     for (int i = 0; i < SCORE_NAME_LEN; i++)
       if (line[i] == '-')
@@ -217,6 +243,17 @@ static int game_score_value(int game, uint32_t *score) {
     return 1;
   case SPACE_INVADERS:
     *score = si_get_score();
+    return 1;
+  case ROADF:
+    if (!rf.finished)
+      return 0;
+    *score = ROADF_BASE - (rf.elapsed_ms + 500u) / 1000u;
+    return 1;
+  case BREAKOUT:
+    *score = (uint32_t)bk.score;
+    return 1;
+  case PONG:
+    *score = (uint32_t)left_score;
     return 1;
   default:
     return 0;
@@ -251,10 +288,12 @@ int bg_menu = 0;
 static uint8_t game_inited = 0;
 
 static const GameOps games[GAMES_COUNT] = {
-    [ROADF] = {roadF_init, roadF_input, 0, roadF_render, roadF_mode_menu, 0, 0},
+    [ROADF] = {roadF_init, roadF_input, roadF_tick, roadF_render,
+               roadF_mode_menu, roadF_pause, roadF_over},
     [TETRIS] = {tetris_init, tetris_input, tetris_tick, tetris_render,
                  tetris_mode_menu, tetris_pause, tetris_game_over},
-    [BREAKOUT] = {0, 0, 0, 0, 0, 0, 0},
+    [BREAKOUT] = {breakout_init, breakout_input, breakout_tick, breakout_render,
+                  breakout_mode_menu, breakout_pause, breakout_over},
     [SNAKE] = {snake_init, snake_input, snake_tick, snake_render,
                snake_mode_menu, snake_pause, snake_over},
     [SPACE_INVADERS] = {si_init, si_input, si_tick, si_render, si_mode_menu,
@@ -307,11 +346,28 @@ static void enqueue_held(uint8_t cur) {
   }
 }
 
+/* El teclado avisa al pulsar y repite mientras se mantiene. */
+static void enqueue_all(uint8_t cur) {
+  for (int i = 0; i < BTN_COUNT; i++)
+    if ((cur & (1u << i)) && bit_to_key[i])
+      key_push(bit_to_key[i]);
+}
+
+/* Hay que leer cada periferico que interrumpe: si no, la CPU se queda
+ * atendiendo la misma interrupcion. */
 void __attribute__((interrupt)) isr(void) {
   static uint8_t prev = 0;
-  uint8_t p = (uint8_t)(IO_IN(IO_BUTTONS) & 0xFF);
 
-  enqueue_rising(p, &prev);
+  uint8_t nes = (uint8_t)(IO_IN(IO_BUTTONS) & 0xFF);
+  nes_controller_state = nes;
+  enqueue_rising(nes, &prev);
+
+  uint8_t ps2 = (uint8_t)(*(volatile uint32_t *)PS2_DATA & 0xFF);
+  ps2_controller_state = ps2;
+  enqueue_all(ps2);
+
+  if (ps2_mouse_interrupt_pending())
+    enqueue_all(ps2_mouse_read_event());
 }
 
 static int key_pop(void) {
@@ -335,6 +391,8 @@ static void poll_held(void) {
   enqueue_held((uint8_t)(IO_IN(IO_BUTTONS) & 0xFF));
 }
 
+#include "include/kubix_leds.h"
+
 static const uint16_t *menu_asset_for(int index) {
   switch (index) {
   case TETRIS: return MenuTetris;
@@ -353,6 +411,7 @@ static void enter_screen(enum SCREEN next) {
   if (next == GAME && !game_inited) {
     if (gameIndex >= 0 && gameIndex < GAMES_COUNT && games[gameIndex].init) {
       games[gameIndex].init(selectedMode);
+      extras_start(gameIndex);
     }
     game_inited = 1;
   }
@@ -368,6 +427,7 @@ static void apply_game_status(int status) {
     enter_screen(PAUSE);
     break;
   case GAME_REQ_OVER:
+    extras_over(gameIndex);
     if (gameIndex == TETRIS)
       tetris_restart_prompt = 0;
     prepare_game_score();
@@ -566,7 +626,9 @@ static void handle_time(void) {
   next_ms = now + (gameIndex == TETRIS ? TETRIS_TICK_MS : GAME_TICK_MS);
 
   dirty = 1;
-  apply_game_status(games[gameIndex].tick());
+  int status = games[gameIndex].tick();
+  extras_tick(gameIndex);
+  apply_game_status(status);
 }
 
 void render(void) {
@@ -651,8 +713,12 @@ void render(void) {
 }
 
 int main(void) {
+  ps2_mouse_init(); /* antes de habilitar interrupciones */
   asm volatile("csrw mtvec, %0" ::"r"(isr));
   asm volatile("csrsi mstatus, 8");
+
+  max7219_init();
+  kubix_led_init();
 
   if (!scores_ready)
     score_load();
@@ -669,5 +735,7 @@ int main(void) {
       handle_time();
     }
     render();
+    pantallas_tick();
+    kubix_led_service();
   }
 }

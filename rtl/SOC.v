@@ -320,7 +320,7 @@ module SOC #(
   assign ram_busy = 1'b0;       // la BRAM responde en un ciclo
 
   bram #(
-      .ADDR_WIDTH(11),
+      .ADDR_WIDTH(11)
   ) RAM (
       .clk  (clk),
       .wen  ({4{cs[0]}} & mem_wmask),

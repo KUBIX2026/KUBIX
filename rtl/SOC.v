@@ -70,6 +70,13 @@ module SOC #(
     inout        sio_sc,    // reloj: sale en el maestro, entra en el esclavo
     output       sio_so,    // datos hacia la otra consola
     input        sio_si     // datos desde la otra consola
+`ifdef SPIRAM
+    // SPI-RAM (4 x APS6404L + SN74HCS138): RAM del procesador
+   ,output       spiram_sclk,
+    inout  [3:0] spiram_sio,
+    output       spiram_ce_n,
+    output [1:0] spiram_sel
+`endif
 );
 
 
@@ -90,6 +97,7 @@ module SOC #(
   wire [31:0] sio_dout;
   wire        sio_sc_o;
   wire mouse_interrupt_request;
+  wire ram_busy;                // la RAM pide espera (SPI-RAM); 0 con BRAM
 
   // IRQ del CPU: OR de las fuentes de interrupción
   wire cpu_interrupt_request = nes_interrupt_request |
@@ -150,8 +158,8 @@ module SOC #(
       .mem_rstrb(mem_rstrb),
       .mem_wdata(mem_wdata),
       .mem_wmask(mem_wmask),
-      .mem_rbusy(flash_rbusy),
-      .mem_wbusy(1'b0),
+      .mem_rbusy(flash_rbusy | ram_busy),
+      .mem_wbusy(ram_busy),
       .interrupt_request(cpu_interrupt_request)
   );
 
@@ -286,6 +294,31 @@ module SOC #(
   wire [31:0] RAM_rdata;
   wire [14:0] ram_word_address = mem_addr[16:2];
 
+`ifdef SPIRAM
+  // ============== SPI-RAM como RAM ==============
+  // Ocupa la ventana por defecto (cs[0]): todo lo que no es flash ni
+  // periférico. La CPU direcciona 24 bits y el bit 23 elige la flash, así que
+  // la RAM queda en la memoria 0 (8 MB); el código usa 0x000000-0x3FFFFF, por
+  // debajo de la UART. Cada acceso tarda una trama QPI (~2-3 us) y la CPU
+  // espera con ram_busy (mem_rbusy / mem_wbusy). Ver cores/spiram/spiram_mem.v.
+  spiram_mem RAM (
+      .clk   (clk),
+      .reset (!cpu_resetn),
+      .sel   (cs[0]),
+      .addr  (mem_addr[24:0]),
+      .rstrb (mem_rstrb),
+      .wmask (mem_wmask),
+      .wdata (mem_wdata),
+      .rdata (RAM_rdata),
+      .busy  (ram_busy),
+      .sclk_o(spiram_sclk),
+      .sio_io(spiram_sio),
+      .ce_n_o(spiram_ce_n),
+      .sel_o (spiram_sel)
+  );
+`else
+  assign ram_busy = 1'b0;       // la BRAM responde en un ciclo
+
   bram #(
       .ADDR_WIDTH(11),
   ) RAM (
@@ -295,6 +328,7 @@ module SOC #(
       .wdata(mem_wdata),
       .rdata(RAM_rdata)
   );
+`endif
 
   wire [31:0] uart_dout;
 

@@ -19,6 +19,9 @@ del SoC. El CPU arranca leyendo desde la Flash en `0x00820000`.
 - Es **baremetal**: no uses `printf`, `malloc`, ni librería estándar.
 - Habla con los periféricos por sus direcciones (ver
   `include/peripheral_registers.h`). Ejemplo completo: `uart_boot.c`.
+- `spiram_test.c` es otro ejemplo: prueba la SPI-RAM como RAM (SoC con
+  `-DSPIRAM`) y escribe `SPIRAM-RAM: PASS` por UART. Lo usa
+  `make sim_quark_flash_spiram` desde `rtl/`.
 
 ## Comandos
 

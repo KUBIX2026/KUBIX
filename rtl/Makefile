@@ -86,6 +86,16 @@ MAX7219_DIR = cores/max7219
 MAX7219_OBJS = TX_SPI.v SECUENCIADOR.v BIT_TICK_GEN.v peripheral_max7219.v
 COMM_OBJS += $(addprefix $(MAX7219_DIR)/,$(MAX7219_OBJS))
 
+# SPI-RAM (4 x APS6404L + SN74HCS138, núcleo de KUBIX2026/SPI_RAM sin cambios):
+# es la RAM del procesador cuando SOC.v se compila con -DSPIRAM (Tang Nano 9K,
+# ver boards/gowin/tang_nano_9k.mk). Sin -DSPIRAM estos módulos no se usan.
+SPIRAM_DIR  = cores/spiram
+SPIRAM_OBJS = acceso.v decodificacion.v direccionamiento.v escritura.v espera.v \
+              inicializacion.v lectura.v pausa_cem.v reloj.v serial.v \
+              spiram_ctrl.v vigilante_cem.v spiram_mem.v
+COMM_OBJS += $(addprefix $(SPIRAM_DIR)/,$(SPIRAM_OBJS))
+SPIRAM_SIM_MODELS = $(SPIRAM_DIR)/sim/aps6404l_modelo.v $(SPIRAM_DIR)/sim/sn74hcs138_modelo.v
+
 OBJS += $(COMM_OBJS)
 
 FLASH_OBJS  = $(COMM_OBJS)
@@ -95,7 +105,7 @@ SIM_OBJS    =
 # SPRAM wrapper (which needs the SB_SPRAM256KA primitive) is not needed.
 SIM_DUT_OBJS = $(filter-out cores/spram/ice40up5k_spram.v,$(COMM_OBJS))
 
-.PHONY: sim_quark sim_irq sim_quark_flash sim_verilator sim_post_syn_quark sim_post_syn_quark_efx sim_ps2_mouse svg svg_flash configure led_panel_assets clean
+.PHONY: sim_quark sim_irq sim_quark_flash sim_spiram_mem sim_quark_flash_spiram sim_verilator sim_post_syn_quark sim_post_syn_quark_efx sim_ps2_mouse svg svg_flash configure led_panel_assets clean
 
 # ---- Simulación -------------------------------------------------------------
 sim_ps2_mouse: $(MOUSE_OBJS) $(MOUSE_DIR)/mouse_tb.v
@@ -119,6 +129,22 @@ sim_quark_flash:
 	iverilog -g2012 -DBENCH -DSIM -DPASSTHROUGH_PLL -DBOARD_FREQ=27 -DCPU_FREQ=27 -o bench_quark_flash.out bench_quark_flash.v $(SIM_DUT_OBJS) $(SIM_OBJS)
 	vvp bench_quark_flash.out
 	gtkwave bench.vcd
+
+# SPI-RAM: prueba del envoltorio spiram_mem con los modelos de las memorias.
+# Termina con "PASS: spiram_mem ...".
+sim_spiram_mem:
+	iverilog -g2012 -s spiram_mem_TB -o spiram_mem_TB.out $(SPIRAM_DIR)/spiram_mem_TB.v $(addprefix $(SPIRAM_DIR)/,$(SPIRAM_OBJS)) $(SPIRAM_SIM_MODELS)
+	vvp spiram_mem_TB.out
+
+# SPI-RAM: SOC con -DSPIRAM arrancando desde la flash con spiram_test.c (pila y
+# datos en la SPI-RAM). Termina con "PASS: SOC + flash de arranque + SPI-RAM".
+# Para los juegos: generar flash.hex de main.c y correr
+#   vvp bench_quark_flash_spiram.out +JUEGOS +CICLOS=16000000
+sim_quark_flash_spiram:
+	$(MAKE) -C ../firmware/PROGRAMS -f Makefile.boot PROG=spiram_test hex
+	cp ../firmware/PROGRAMS/flash.hex flash.hex
+	iverilog -g2012 -DBENCH -DSPIRAM -s bench_quark_flash_spiram -o bench_quark_flash_spiram.out bench_quark_flash_spiram.v $(SIM_DUT_OBJS) $(SPIRAM_SIM_MODELS)
+	vvp bench_quark_flash_spiram.out
 
 sim_verilator:
 	verilator -CFLAGS '-I../libfemtorv32/ -DSTANDALONE_FEMTOELF' -DBENCH -DBOARD_FREQ=10 -DCPU_FREQ=10 -DPASSTHROUGH_PLL -Wno-fatal \

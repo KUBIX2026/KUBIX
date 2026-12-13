@@ -26,9 +26,14 @@ endif
 NANO9K_TOP      = SOC
 NANO9K_DEVICE   = GW1NR-LV9QN88PC6/I5
 NANO9K_FAMILY   = GW1N-9C
-NANO9K_CST      = $(abspath boards/gowin/kubix_tang_nano_9k.cst)
+SPIRAM          ?= 0
+NANO9K_CST      = $(abspath boards/gowin/kubix_tang_nano_9k$(if $(filter 1,$(SPIRAM)),_spiram,).cst)
 NANO9K_BUILD    ?= $(BUILD_DIR)/nano9k
 NANO9K_SOURCES  = $(abspath $(COMM_OBJS))
+# Por defecto la RAM es la BRAM de 8 KB: la consola arranca sin modulo externo.
+#   make NANO9K.synth SPIRAM=1   -> la RAM pasa a ser la SPI-RAM (cores/spiram),
+# con los pines de kubix_tang_nano_9k_spiram.cst.
+NANO9K_DEFINES  ?= $(if $(filter 1,$(SPIRAM)),-DSPIRAM,)
 
 # Multijugador SIO: una consola es maestro y la otra esclavo.
 #   make NANO9K.synth                  -> maestro (por defecto)
@@ -49,7 +54,7 @@ NANO9K_FW_PROG  ?= main
 NANO9K: NANO9K.synth NANO9K.prog
 
 NANO9K.synth:
-	"$(NANO9K_YOSYS)" -l SOC_synth.log -p 'read_verilog $(NANO9K_SIO_DEF) $(OBJS); synth_gowin -noabc9 -top $(NANO9K_TOP) -json SOC.json'
+	"$(NANO9K_YOSYS)" -l SOC_synth.log -p 'read_verilog $(NANO9K_SIO_DEF) $(NANO9K_DEFINES) $(OBJS); synth_gowin -noabc9 -top $(NANO9K_TOP) -json SOC.json'
 	"$(NANO9K_NEXTPNR)" --device $(NANO9K_DEVICE) --json SOC.json --write SOC_pnr.json --freq 27 --vopt family=$(NANO9K_FAMILY) --vopt cst=$(NANO9K_CST) --seed 1
 	"$(NANO9K_PACK)" -d $(NANO9K_FAMILY) -o SOC.fs SOC_pnr.json
 

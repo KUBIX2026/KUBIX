@@ -15,6 +15,81 @@ Este documento explica:
 
 ---
 
+## Consola de juegos: todo desde aquí
+
+Seis juegos en un solo firmware: [Road Fighter](<./firmware/PROGRAMS/games/roadFigthers.c>) · [Tetris](<./firmware/PROGRAMS/games/tetris.c>) · [Breakout](<./firmware/PROGRAMS/games/breakout.c>) · [Snake](<./firmware/PROGRAMS/games/snake.c>) · [Space Invaders](<./firmware/PROGRAMS/games/spaceInvaders.c>) · [Pong](<./firmware/PROGRAMS/games/pong.c>).
+Programa principal: [main.c](<./firmware/PROGRAMS/main.c>). Unión de juegos y periféricos: [kubix_extras.h](<./firmware/PROGRAMS/include/kubix_extras.h>).
+
+### Periféricos que usan los juegos
+
+| Periférico | Base | Uso en la consola | Archivos |
+|---|---|---|---|
+| Panel HUB75 64x64 | `0x0047` | Toda la imagen de menús y juegos | [RTL](<./rtl/cores/hub75>) · [hub75.h](<./firmware/PROGRAMS/include/hub75.h>) · [text.h](<./firmware/PROGRAMS/include/text.h>) |
+| Control NES | `0x0049` | Menús y juegos | [RTL](<./rtl/cores/nes>) · [guía](<./rtl/cores/README_NES.md>) |
+| Teclado PS/2 | `0x0048` | J = A, K = B, Espacio = Select, Enter = Start, WASD = dirección. Jugador 2 en Tetris | [RTL](<./rtl/cores/ps2>) |
+| Mouse PS/2 | `0x0044` | Mover = dirección, clic izquierdo = A, clic derecho = B | [RTL](<./rtl/cores/ps2_mouse>) · [guía](<./rtl/cores/ps2_mouse/README.md>) |
+| Audio I2S | `0x0046` | Efectos de sonido de los seis juegos | [RTL](<./rtl/cores/i2s>) · [sound.h](<./firmware/PROGRAMS/include/sound.h>) |
+| Matriz LED MAX7219 | `0x004A` | Puntaje, vidas y animaciones | [RTL](<./rtl/cores/max7219>) · [max7219.h](<./firmware/PROGRAMS/include/max7219.h>) |
+| Pantallas M5Stack (UART) | `0x0041` | Efectos: explosión, gol, carita, llamas, copa, calavera | [M5STACK.h](<./firmware/PROGRAMS/include/M5STACK.h>) · [M5STACK.c](<./firmware/PROGRAMS/include/M5STACK.c>) |
+| EEPROM AT24C256 (I2C) | `0x0045` | Los 3 mejores puntajes de cada juego (sin EEPROM duran hasta apagar) | [RTL](<./rtl/cores/I2C>) · [i2_eeprom.h](<./firmware/PROGRAMS/include/i2_eeprom.h>) |
+| SPI-RAM (opcional) | RAM | `make NANO9K.synth SPIRAM=1`; apagada por defecto, probada solo en simulación dentro de KUBIX | [RTL](<./rtl/cores/spiram>) · [guía](<./rtl/cores/spiram/README.md>) |
+| Multijugador SIO | `0x004B` | El hardware sigue, los juegos no lo usan (acuerdo del equipo) | [RTL](<./rtl/cores/sio>) · [guía](<./rtl/cores/README_SIO.md>) |
+
+### Diagrama de bloques
+
+```mermaid
+flowchart LR
+  FLASH["Flash SPI: programa"] --> CPU["CPU FemtoRV32 RV32I, 27 MHz"]
+  RAM["BRAM 8 KB o SPI-RAM"] <--> CPU
+  subgraph ENT["Entradas"]
+    NES["Control NES"]
+    KB["Teclado PS/2"]
+    MS["Mouse PS/2"]
+  end
+  ENT --> CPU
+  subgraph SAL["Salidas"]
+    HUB["Panel HUB75"]
+    I2S["Audio I2S"]
+    MAX["Matriz MAX7219"]
+    M5["Pantallas M5Stack"]
+  end
+  CPU --> SAL
+  CPU <--> EE["EEPROM I2C: puntajes"]
+```
+
+Diagramas del SoC y del flujo hardware/software: [bloques del SoC](<./rtl/docs/SOC_block_diagram.png>) · [flujo HW/SW](<./rtl/docs/hw_sw_flow.png>).
+
+### Diagrama de flujo de las pantallas
+
+```mermaid
+stateDiagram-v2
+  [*] --> Espera
+  Espera --> MenuJuegos: A
+  MenuJuegos --> Espera: B
+  MenuJuegos --> Modo: A
+  Modo --> Puntajes: Select
+  Puntajes --> Modo: B
+  Modo --> MenuJuegos: B
+  Modo --> Partida: A
+  Partida --> Pausa: Start
+  Pausa --> Partida: A o Start
+  Pausa --> MenuJuegos: B
+  Partida --> FinDePartida: termina
+  FinDePartida --> Partida: A
+  FinDePartida --> Modo: B
+```
+
+Dos jugadores: Pong (dos paletas) y Tetris (control NES contra teclado).
+
+```mermaid
+flowchart TD
+  A["Iniciar mouse, matriz, sonido y puntajes"] --> B["Leer tecla de la cola (la llena la interrupción)"]
+  B --> C["Avanzar el juego según el tiempo"]
+  C --> D["Dibujar solo lo que cambió"]
+  D --> E["Sonido, M5Stack y MAX7219"]
+  E --> B
+```
+
 ## 1. El modelo actual: ventanas MMIO de 64 KB
 
 Todo periférico se ve como memoria:
@@ -42,7 +117,7 @@ ocupa una ventana alineada a 64 KB**. La dirección base termina en `0000`.
 | HUB75 | `0x00470000` | `cs[8]` | Activo |
 | NES | `0x00490000` | `cs[9]` | Activo (`peripheral_nes`) |
 | SIO multijugador | `0x004B0000` | `cs[2]` | Activo (`perip_sio`, manda NES y PS/2 a la otra consola, ver `rtl/cores/README_SIO.md`) |
-| RAM | por defecto | `cs[0]` | 8 KB (2048 palabras de 32 bits) |
+| RAM | por defecto | `cs[0]` | BRAM de 8 KB (2048 palabras de 32 bits); con `-DSPIRAM` (Tang Nano 9K), la SPI-RAM (ver 1.2) |
 
 Puntos importantes del modelo:
 
@@ -74,6 +149,69 @@ void __attribute__((interrupt)) isr(void) {
   /* ... encolar el evento ... */
 }
 ```
+
+### 1.2 La SPI-RAM como RAM del procesador (`-DSPIRAM`)
+
+En la Tang Nano 9K se puede usar como RAM del procesador la SPI-RAM del grupo
+SPI_RAM (apagado por defecto: sin el modulo se usa la BRAM de 8 KB):
+4 memorias APS6404L de 8 MB en modo QPI con un SN74HCS138
+([KUBIX2026/SPI_RAM](https://github.com/KUBIX2026/SPI_RAM)). La pila, las
+variables y el código `.fastcode` viven ahí; el código sigue corriendo desde la
+flash. Los juegos no cambian.
+
+| Qué | Dónde |
+|---|---|
+| Activarlo | `make NANO9K.synth SPIRAM=1`. Sin esa opcion, BRAM. |
+| Núcleo | `rtl/cores/spiram/`: los 12 archivos de `spiram_ctrl`, copiados sin cambios de KUBIX2026/SPI_RAM (commit 4311d36). |
+| Conexión al bus | `rtl/cores/spiram/spiram_mem.v` (nuevo), instanciado en `SOC.v` en lugar de la BRAM. |
+| Pines | `boards/gowin/kubix_tang_nano_9k_spiram.cst` (provisionales). |
+| Pruebas | `make sim_spiram_mem` y `make sim_quark_flash_spiram` (desde `rtl/`); `firmware/PROGRAMS/spiram_test.c`. |
+
+Cómo funciona:
+
+- Ventana: la de la RAM (`cs[0]`, todo lo que no es flash ni periférico). La
+  CPU direcciona 24 bits y el bit 23 elige la flash, así que la RAM queda en
+  la memoria 0 de la SPI-RAM; el código puede usar `0x000000`-`0x3FFFFF`
+  (4 MB, por debajo de la UART). Los enlazadores actuales declaran 128 KB
+  (`0x20000`), que ahora son reales: con la BRAM se repetían cada 8 KB.
+- Espera: cada acceso es una trama QPI. `spiram_mem` sube `ram_busy`, que va a
+  `mem_rbusy` (junto con la flash) y a `mem_wbusy`, y la CPU espera. En
+  simulación, a 27 MHz: hasta 80 ciclos un `lw`, 63 un `sw`.
+- Escrituras de 8 y 16 bits: `spiram_ctrl` escribe palabras de 32 bits, así que
+  un `sb` o `sh` se hace como lectura, mezcla y escritura (hasta 141 ciclos).
+- Arranque: tras el reset, la SPI-RAM se inicializa unos 165 µs. Un acceso en
+  ese tiempo espera; `spiram_mem` guarda la petición y la entrega después
+  (`spiram_ctrl` ignora las peticiones durante la inicialización).
+- Rendimiento con los juegos (`main.c`, simulación de 592 ms): el menú hace las
+  mismas 12288 escrituras al panel que con la BRAM, en el mismo orden, y
+  termina de dibujarse a los 337,3 ms (336,4 ms con la BRAM); la imagen final
+  del panel es idéntica. El menú casi no usa la RAM; el tiempo se va sobre todo
+  en leer instrucciones de la flash.
+
+Pines: provisionales. Están en la sección SPI-RAM de
+`boards/gowin/kubix_tang_nano_9k.cst`, junto con la asignación recomendada (la
+que se probó en placa). Confirmarlos con la serigrafía antes de conectar.
+
+Alimentación: el módulo es de 3,3 V (APS6404L-3SQR). Puede alimentarse desde
+otra fuente para no cargar la placa, pero siempre con la tierra común con la
+Tang Nano 9K. Cableado (lecciones de la prueba en placa del grupo SPI_RAM):
+jumpers cortos; datos, control y SCLK por separado (sin cinta común); un
+retorno de tierra junto a las SIO.
+
+Reset: el botón de reset reinicia el SoC y el controlador vuelve a
+inicializar las memorias, que siguen encendidas en modo QPI; en la prueba en
+placa, después de presionar reset `spiram_test` volvió a dar todo OK. Si la
+RAM dejara de responder, apagar y encender el módulo.
+
+Consola serie en la Tang Nano 9K: el puente USB de la placa no siempre toma
+la velocidad que pide picocom. Antes de abrirla, y otra vez cada vez que corre
+openFPGALoader:
+
+```bash
+sudo sh -c 'stty -F /dev/ttyUSB1 9600; stty -F /dev/ttyUSB1 57600 raw -echo; timeout 1 cat /dev/ttyUSB1 > /dev/null'
+sudo picocom -b 57600 /dev/ttyUSB1
+```
+
 ---
 
 ## 2. Añadir un periférico nuevo desde el software
@@ -353,7 +491,9 @@ Los valores por defecto están en `firmware/config.mk`:
 
 La BRAM actual del SoC es `ADDR_WIDTH=11` en `rtl/SOC.v`, es decir,
 2048 palabras × 4 bytes = **8192 bytes**. `firmware/CRT/baremetal.ld` también
-declara `LENGTH = 8K`. Si cambias uno, cambia el otro.
+declara `LENGTH = 8K`. Si cambias uno, cambia el otro. Con `-DSPIRAM` (sección
+1.2) la RAM es la SPI-RAM: `RAM_SIZE` y `firmware.hex` ya no inicializan nada,
+y el programa llega por la flash.
 
 Valores de `BOARD` con enlazador disponible:
 
@@ -444,6 +584,7 @@ Después, desde `rtl/`, ejecuta el objetivo de la placa correspondiente
 ## 5. Referencias rápidas en el repositorio
 
 - Modelo MMIO y decodificador: `rtl/SOC.v`.
+- SPI-RAM como RAM: `rtl/cores/spiram/` (README y `spiram_mem.v`), sección 1.2.
 - Periférico de referencia: `rtl/cores/nes/perip_nes.v`.
 - Mapa de bases para C: `firmware/LIBFEMTORV32/HardwareConfig_bits.h`.
 - Mapa extendido/legado: `firmware/PROGRAMS/include/peripheral_registers.h`.

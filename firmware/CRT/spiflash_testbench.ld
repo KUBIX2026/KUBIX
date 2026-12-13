@@ -49,7 +49,7 @@ SECTIONS {
 	*/libfemtorv32.a:ssd1351_1331.o(.text) 
 
         /* timing */
-	wait_cycles.o(.text)
+	*/libfemtorv32.a:wait_cycles.o(.text)
 
         . = ALIGN(4);
         _edata = .;        /* define a global symbol at data end; used by startup code in order to initialise the .data section in RAM */
@@ -67,7 +67,7 @@ SECTIONS {
 	 */
         *(.eh_frame)
         *(.eh_frame_hdr)
-        *(.init_array)
+        *(.init_array*)
         *(.gcc_except_table*)	
 
         *(.text)                /* .text sections (code) */
@@ -77,6 +77,7 @@ SECTIONS {
         *(.rodata*)             /* .rodata* sections (constants, strings, etc.) */
         *(.srodata)             /* .rodata sections (constants, strings, etc.) */
         *(.srodata*)            /* .rodata* sections (constants, strings, etc.) */
+        . = ALIGN(4);          /* el arranque copia .data palabra por palabra */
         _etext = .;             /* define a global symbol at end of code */
         _sidata = _etext;       /* This is used by the startup in order to initialize the .data section */
     } >FLASH

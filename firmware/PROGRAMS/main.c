@@ -1,6 +1,12 @@
 #include "assets.c"
 #include "assets.h"
 #include "menu_assets.h"
+#include "include/sound.h"
+#include <stdint.h>
+/* Botones que siguen presionados (NES o teclado), para los juegos que los leen. */
+static uint8_t pad_held(void);
+#include "games/breakout.c"
+#include "games/spaceInvaders.c"
 #include "games/pong.c"
 #include "games/pong.h"
 #include "games/roadFigthers.c"
@@ -10,7 +16,8 @@
 #include "games/tetris.c"
 #include "include/M5STACK.c"
 #include "include/hub75.h"
-#include "test/test_max7219.h"
+#define KUBIX_MAX7219_IMPLEMENTATION
+#include "include/max7219.h"
 #include "tetris_assets.h"
 #include <stdint.h>
 
@@ -27,13 +34,16 @@ int bg_menu = 0;
 static uint8_t game_inited = 0;
 
 static const GameOps games[GAMES_COUNT] = {
-    [ROADF] = {roadF_init, roadF_input, 0, roadF_render, roadF_mode_menu, 0, 0},
+    [ROADF] = {roadF_init, roadF_input, roadF_tick, roadF_render,
+               roadF_mode_menu, roadF_pause, roadF_over},
     [TETRIS] = {tetris_init, tetris_input, tetris_tick, tetris_render,
                 tetris_mode_menu, tetris_pause, tetris_game_over},
-    [BREAKOUT] = {0, 0, 0, 0, 0, 0, 0},
+    [BREAKOUT] = {breakout_init, breakout_input, breakout_tick, breakout_render,
+                  breakout_mode_menu, breakout_pause, breakout_over},
     [SNAKE] = {snake_init, snake_input, snake_tick, snake_render,
                snake_mode_menu, snake_pause, snake_over},
-    [SPACE_INVADERS] = {0, 0, 0, 0, 0, 0, 0},
+    [SPACE_INVADERS] = {si_init, si_input, si_tick, si_render, si_mode_menu,
+                        si_pause, si_over},
     [PONG] = {pong_init, pong_input, pong_tick, pong_render, pong_mode_menu,
               pong_pause, pong_game_over},
 };
@@ -49,8 +59,12 @@ static volatile uint8_t q_tail = 0;
 static volatile uint8_t nes_controller_state = 0;
 static volatile uint8_t ps2_controller_state = 0;
 
+static uint8_t pad_held(void) {
+  return nes_controller_state | ps2_controller_state;
+}
+
 static const uint8_t bit_to_key[BTN_COUNT] = {
-    BTN_A, BTN_B, 0, BTN_START, BTN_UP, BTN_DOWN, BTN_LEFT, BTN_RIGHT};
+    BTN_A, BTN_B, BTN_SELECT, BTN_START, BTN_UP, BTN_DOWN, BTN_LEFT, BTN_RIGHT};
 
 // Encola una tecla si hay sitio en la cola (descarta si esta llena).
 static void key_push(uint8_t key) {
@@ -112,7 +126,11 @@ void __attribute__((interrupt)) isr(void) {
   uint8_t ps2 = (uint8_t)(*(volatile uint32_t *)PS2_DATA & 0xFF);
   if (ps2 != prev_ps2)
     ps2_controller_state = ps2;
-  enqueue_held(ps2, &prev_ps2);
+  /* Tetris de dos jugadores: el teclado es solo del jugador 2 (poll_p2). */
+  if (screen == GAME && gameIndex == TETRIS && selectedMode == MULTI)
+    prev_ps2 = ps2;
+  else
+    enqueue_held(ps2, &prev_ps2);
 
   // Mouse PS/2 (0x0044): el pendiente en +0x14 queda activo hasta leer +0x10.
   // Leer el byte de evento reconoce la interrupcion. Mapea igual que el teclado.
@@ -128,6 +146,30 @@ static int key_pop(void) {
   int key = key_queue[q_tail];
   q_tail = (q_tail + 1) & (QSIZE - 1);
   return key;
+}
+
+#include "include/kubix_extras.h"
+
+static uint8_t show_top; /* tabla de puntajes del juego elegido */
+#define MODOS_VISIBLES 2 /* 1 y 2 jugadores: entre pantallas no sale */
+
+/* Jugador 2 de Tetris con el teclado. */
+static void poll_p2(void) {
+  static uint8_t prev;
+  static uint64_t next_ms;
+  if (screen != GAME || gameIndex != TETRIS || selectedMode != MULTI)
+    return;
+  uint8_t cur = ps2_controller_state;
+  uint8_t pressed = cur & (uint8_t)~prev;
+  prev = cur;
+  uint64_t now = milliseconds();
+  if (now >= next_ms) { /* las direcciones se repiten */
+    next_ms = now + 120;
+    pressed |= cur & 0xF0;
+  }
+  for (int i = 0; i < BTN_COUNT; i++)
+    if ((pressed & (1u << i)) && bit_to_key[i])
+      tetris_input_p2(bit_to_key[i]);
 }
 
 static const uint16_t *menu_asset_for(int index) {
@@ -153,6 +195,7 @@ static void enter_screen(enum SCREEN next) {
     if (gameIndex >= 0 && gameIndex < GAMES_COUNT && games[gameIndex].init) {
       games[gameIndex].init(selectedMode);
     }
+    extras_start(gameIndex);
     game_inited = 1;
   }
 }
@@ -164,9 +207,11 @@ static void apply_game_status(int status) {
     enter_screen(MODE_SELECTOR);
     break;
   case GAME_REQ_PAUSE:
+    sound_play(SFX_PAUSE);
     enter_screen(PAUSE);
     break;
   case GAME_REQ_OVER:
+    extras_over(gameIndex);
     game_inited = 0;
     enter_screen(GAME_OVER);
     break;
@@ -230,13 +275,26 @@ static void handle_key(int key) {
     break;
 
   case MODE_SELECTOR:
+    if (show_top) {
+      if (key == BTN_A || key == BTN_B || key == BTN_SELECT) {
+        show_top = 0;
+        clearLayers();
+        bg_menu = 0;
+        dirty = 1;
+      }
+      break;
+    }
     switch (key) {
+    case BTN_SELECT: /* puntajes de este juego */
+      show_top = 1;
+      dirty = 1;
+      break;
     case BTN_UP:
-      modeIndex = (modeIndex + NUM_MODES - 1) % NUM_MODES;
+      modeIndex = (modeIndex + MODOS_VISIBLES - 1) % MODOS_VISIBLES;
       dirty = 1;
       break;
     case BTN_DOWN:
-      modeIndex = (modeIndex + 1) % NUM_MODES;
+      modeIndex = (modeIndex + 1) % MODOS_VISIBLES;
       dirty = 1;
       break;
     case BTN_A:
@@ -251,7 +309,10 @@ static void handle_key(int key) {
     break;
 
   case GAME:
-    if (gameIndex >= 0 && gameIndex < GAMES_COUNT && games[gameIndex].input) {
+    if (key == BTN_START) { /* Start pausa en todos los juegos */
+      apply_game_status(GAME_REQ_PAUSE);
+    } else if (gameIndex >= 0 && gameIndex < GAMES_COUNT &&
+               games[gameIndex].input) {
       int res = games[gameIndex].input(key);
       dirty = 1;
       apply_game_status(res);
@@ -264,6 +325,7 @@ static void handle_key(int key) {
   case PAUSE:
     switch (key) {
     case BTN_A:
+    case BTN_START:
       enter_screen(GAME);
       break;
     case BTN_B:
@@ -308,7 +370,9 @@ static void handle_time(void) {
   }
 
   dirty = 1;
-  apply_game_status(games[gameIndex].tick());
+  int status = games[gameIndex].tick();
+  extras_tick(gameIndex);
+  apply_game_status(status);
 }
 
 void render(void) {
@@ -332,12 +396,18 @@ void render(void) {
   }
 
   case MODE_SELECTOR: {
+    if (show_top) {
+      draw_tops(gameIndex);
+      break;
+    }
     const int pong_row_y[NUM_MODES] = {32, 41, 50};
     const int artwork_row_y[NUM_MODES] = {27, 36, 44};
-    /* Pong, Snake y Space Invaders tienen sus opciones en las filas 32, 41
-     * y 50 */
+    /* Pong, Snake, Space Invaders, Road Fighter y Breakout tienen sus
+     * opciones en las filas 32, 41 y 50 */
     const int *row_y =
-        (gameIndex == PONG || gameIndex == SNAKE || gameIndex == SPACE_INVADERS)
+        (gameIndex == PONG || gameIndex == SNAKE ||
+         gameIndex == SPACE_INVADERS || gameIndex == ROADF ||
+         gameIndex == BREAKOUT)
             ? pong_row_y
             : artwork_row_y;
     static int8_t old_arrow_y = 32;
@@ -349,6 +419,11 @@ void render(void) {
         cleanLayer(LAYER_BG);
         draw_background(menu_asset_for(gameIndex));
       }
+      /* Se tapa la tercera opcion (multijugador entre pantallas). */
+      /* En el diseno de Pong la tercera fila empieza un pixel antes. */
+      int tapa = row_y == pong_row_y ? row_y[2] - 1 : row_y[2];
+      fill_rect(LAYER_BG, 0, tapa, 64, 64 - tapa, COLOR_BLACK);
+      text_draw_centered(LAYER_BG, 57, "SELECT: TOP", COLOR_WHITE, 1);
       old_arrow_y = row_y[modeIndex];
       bg_menu = 1;
     }
@@ -385,25 +460,29 @@ void render(void) {
 }
 
 int main(void) {
-  // i2c_init(12000000u);
-
   // Inicia el mouse PS/2 antes de habilitar interrupciones globales.
   ps2_mouse_init();
 
   asm volatile("csrw mtvec, %0" ::"r"(isr));
   asm volatile("csrsi mstatus, 8");
 
+  max7219_init();
+  kubix_led_init();
+  sound_init();
+  tops_load();
+
   clearLayers();
-  // test_max7219();
   render();
-  // pantallas_evento(PANT_COPA);
 
   for (;;) {
     int key = key_pop();
     if (key)
       handle_key(key);
     handle_time();
+    poll_p2();
     render();
+    sound_service();
     pantallas_tick();
+    kubix_led_service();
   }
 }

@@ -508,29 +508,21 @@ Para volver al perfil I²C con NES, desconecta el amplificador y ejecuta
 
 ### Mouse PS/2 en KUBIX
 
-El mouse usa la base MMIO `0x00440000`. El teclado usa `0x00480000`
-y el control NES usa `0x00490000`. Al igual que el teclado, el mouse
-entrega los ocho bits de botones en el offset `0x10`, en orden de menor a
-mayor peso: A, B, Select, Start, Up, Down, Left, Right. Los clics izquierdo
-y derecho se leen como A y B, y la rueda como Select y Start.
+En la Tang Nano 9K, conecta el reloj del mouse al pin FPGA **31** y los
+datos al **32**. Usa masa común y señales de drenador abierto con pull-ups
+a 3,3 V en el lado FPGA. El [README del periférico](rtl/cores/ps2_mouse/README.md)
+describe el byte de eventos y la simulación.
 
-En firmware, incluye `ps2_mouse.h` desde LIBFEMTORV32. Llama a
-`ps2_mouse_init()` al arrancar y guarda el contador que retorna. Pasa un
-puntero a ese contador y a un `uint8_t` a `ps2_mouse_poll()` en el bucle
-principal. Cuando retorna 1, el byte de salida se puede procesar con el mismo
-mapa de botones que usa el teclado. El mouse entrega muestras por paquete.
-Un desplazamiento puede repetirse en paquetes seguidos o quedar en el último
-paquete cuando el mouse se detiene.
+El mouse usa la base MMIO `0x00440000`. Incluye `ps2_mouse.h` desde
+LIBFEMTORV32 y llama a `ps2_mouse_init()` al arrancar. En la rutina de
+interrupción, consulta `ps2_mouse_interrupt_pending()` y, si hay un evento,
+llama a `ps2_mouse_read_event()` para leerlo y reconocer la interrupción.
+Los bits 0 y 1 indican los clics izquierdo y derecho, los bits 2 y 3 la rueda
+y los bits 4 a 7 las direcciones arriba, abajo, izquierda y derecha.
 
 | Registro | Dirección | Uso |
 |---|---|---|
 | INIT | `0x0044000C` | Escribir 1 para iniciar el mouse |
-| DATA | `0x00440010` | Último paquete traducido a botones NES |
-| DONE | `0x00440014` | Pulso de paquete completo |
-| PACKETS | `0x00440018` | Contador persistente usado por la librería |
-
-El mouse forma parte del SoC. Para asignar sus pines en Tang Nano 9K, pasa
-al objetivo `build_tang_nano_9k_ps2` un archivo adicional con
-`NANO9K_MOUSE_CST=/ruta/mouse.cst`. Ese archivo debe asignar los pines
-`ps2_clk_m` y `ps2_dat_m` al cableado real. Ambas líneas son
-bidireccionales de drenador abierto.
+| DATA | `0x00440010` | Último evento. La lectura reconoce la interrupción |
+| DONE | `0x00440014` | Bit 0 indica un evento pendiente |
+| PACKETS | `0x00440018` | Número de paquetes completos desde el reset |

@@ -45,8 +45,8 @@ uint8_t dirty = 1;
 static volatile uint8_t key_queue[QSIZE];
 static volatile uint8_t q_head = 0;
 static volatile uint8_t q_tail = 0;
-static volatile uint8_t nes_controller_state = 0;
-static volatile uint8_t ps2_controller_state = 0;
+static volatile uint8_t main_nes_controller_state = 0;
+static volatile uint8_t main_ps2_controller_state = 0;
 
 static const uint8_t bit_to_key[BTN_COUNT] = {
     BTN_A, BTN_B, 0, BTN_START, BTN_UP, BTN_DOWN, BTN_LEFT, BTN_RIGHT};
@@ -93,12 +93,12 @@ void __attribute__((interrupt)) isr(void) {
 
   uint8_t nes = (uint8_t)(*(volatile uint32_t *)NES_DATA & 0xFF);
   if (nes != prev_nes)
-    nes_controller_state = nes;
+    main_nes_controller_state = nes;
   enqueue_rising(nes, &prev_nes);
 
   uint8_t ps2 = (uint8_t)(*(volatile uint32_t *)PS2_DATA & 0xFF);
   if (ps2 != prev_ps2)
-    ps2_controller_state = ps2;
+    main_ps2_controller_state = ps2;
   enqueue_held(ps2, &prev_ps2);
 }
 
@@ -284,7 +284,8 @@ static void handle_time(void) {
   next_ms = now + (gameIndex == TETRIS ? TETRIS_TICK_MS : GAME_TICK_MS);
 
   if (gameIndex == PONG && selectedMode != SINGLE) {
-    pong_set_controller_state(nes_controller_state, ps2_controller_state);
+    pong_set_controller_state(main_nes_controller_state,
+                              main_ps2_controller_state);
   }
 
   dirty = 1;
@@ -297,7 +298,7 @@ void render(void) {
 
   switch (screen) {
   case WATING:
-    draw_background(underCostruction);
+    draw_background(waitingScreen);
     break;
 
   case GAMES_MENU: {
@@ -370,7 +371,7 @@ int main(void) {
   asm volatile("csrsi mstatus, 8");
 
   clearLayers();
-  // test_max7219();
+  test_max7219();
   render();
   // pantallas_evento(PANT_COPA);
 

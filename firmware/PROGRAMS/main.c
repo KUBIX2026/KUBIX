@@ -360,9 +360,8 @@ static volatile uint8_t q_tail = 0;
 static volatile uint8_t nes_controller_state = 0;
 static volatile uint8_t ps2_controller_state = 0;
 
-/* Bits de NES_DATA y PS2_DATA: A, B, Select, Start, Up, Down, Left, Right. */
 static const uint8_t bit_to_key[BTN_COUNT] = {
-    BTN_A, BTN_B, BTN_SELECT, BTN_START, BTN_UP, BTN_DOWN, BTN_LEFT, BTN_RIGHT};
+    BTN_A, BTN_B, 0, BTN_START, BTN_UP, BTN_DOWN, BTN_LEFT, BTN_RIGHT};
 
 // Encola una tecla si hay sitio en la cola (descarta si esta llena).
 static void key_push(uint8_t key) {
@@ -553,13 +552,6 @@ void update_index_pos(void) {
   old_sel_y = selector_y;
 }
 
-static void open_scores(void) {
-  if (score_game_id(gameIndex) >= 0) {
-    showing_scores = 1;
-    dirty = 1;
-  }
-}
-
 static void handle_key(int key) {
   switch (screen) {
   case WATING:
@@ -595,7 +587,7 @@ static void handle_key(int key) {
 
   case MODE_SELECTOR:
     if (showing_scores) {
-      if (key == BTN_B || key == BTN_SELECT || key == BTN_START) {
+      if (key == BTN_B || key == BTN_START) {
         showing_scores = 0;
         clearLayers();
         bg_menu = 0;
@@ -614,9 +606,11 @@ static void handle_key(int key) {
         modeIndex = 0;
       dirty = 1;
       break;
-    case BTN_SELECT: /* puntajes del juego (Start tambien, como antes) */
     case BTN_START:
-      open_scores();
+      if (score_game_id(gameIndex) >= 0) {
+        showing_scores = 1;
+        dirty = 1;
+      }
       break;
     case BTN_A:
       selectedMode = (GameMode)modeIndex;

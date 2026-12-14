@@ -11,8 +11,7 @@ typedef enum {
   BTN_LEFT,
   BTN_UP,
   BTN_DOWN,
-  BTN_START,
-  BTN_SELECT /* NES: Select; teclado PS/2: barra espaciadora */
+  BTN_START
 } Buttons;
 
 #define LAYER_BG 0U

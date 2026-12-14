@@ -95,7 +95,7 @@ SIM_OBJS    =
 # SPRAM wrapper (which needs the SB_SPRAM256KA primitive) is not needed.
 SIM_DUT_OBJS = $(filter-out cores/spram/ice40up5k_spram.v,$(COMM_OBJS))
 
-.PHONY: sim_quark sim_irq sim_quark_flash sim_verilator sim_post_syn_quark sim_post_syn_quark_efx svg svg_flash configure led_panel_assets clean
+.PHONY: sim_quark sim_irq sim_quark_flash sim_audio sim_verilator sim_post_syn_quark sim_post_syn_quark_efx svg svg_flash configure led_panel_assets clean
 
 # ---- Simulación -------------------------------------------------------------
 sim_quark:
@@ -115,6 +115,18 @@ sim_quark_flash:
 	iverilog -g2012 -DBENCH -DSIM -DPASSTHROUGH_PLL -DBOARD_FREQ=27 -DCPU_FREQ=27 -o bench_quark_flash.out bench_quark_flash.v $(SIM_DUT_OBJS) $(SIM_OBJS)
 	vvp bench_quark_flash.out
 	gtkwave bench.vcd
+
+# Audio I2S (Equipo I): SoC + flash + firmware/PROGRAMS/audio_test.c.
+# Comprueba lecturas y escrituras de perip_i2s, el costo de audio_servicio(),
+# la deteccion de huecos y que SONIDO_beep sale completo por los pines I2S.
+SIM_AUDIO_BUILD_DIR ?= $(BUILD_DIR)/sim_audio
+sim_audio: $(MOUSE_GENERATED_RTL)
+	$(MAKE) -C ../firmware/PROGRAMS audio_test.simProg BOARD=testbench DEVICES=-DSIMULACION
+	mkdir -p "$(SIM_AUDIO_BUILD_DIR)"
+	cp ../firmware/flash.hex "$(SIM_AUDIO_BUILD_DIR)/flash.hex"
+	iverilog -g2012 -s bench_audio -o "$(SIM_AUDIO_BUILD_DIR)/sim_audio" bench_audio.v bench_quark_flash.v $(SIM_DUT_OBJS)
+	cd "$(SIM_AUDIO_BUILD_DIR)" && vvp -n sim_audio | tee sim_audio.log
+	python3 check_audio.py "$(SIM_AUDIO_BUILD_DIR)" ../firmware/PROGRAMS/include/i2s/sonidos.c
 
 sim_verilator:
 	verilator -CFLAGS '-I../libfemtorv32/ -DSTANDALONE_FEMTOELF' -DBENCH -DBOARD_FREQ=10 -DCPU_FREQ=10 -DPASSTHROUGH_PLL -Wno-fatal \

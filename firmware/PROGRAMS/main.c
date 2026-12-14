@@ -288,7 +288,7 @@ static void handle_time(void) {
     return;
   next_ms = now + (gameIndex == TETRIS ? TETRIS_TICK_MS : GAME_TICK_MS);
 
-  if (selectedMode != SINGLE) {
+  if (selectedMode != SINGLE || gameIndex == SPACE_INVADERS) {
     if (gameIndex == TETRIS)
       tetris_set_controller_state(main_nes_controller_state,
                                   main_ps2_controller_state);
@@ -298,6 +298,9 @@ static void handle_time(void) {
     else if (gameIndex == SNAKE)
       snake_set_controller_state(main_nes_controller_state,
                                  main_ps2_controller_state);
+    else if (gameIndex == SPACE_INVADERS)
+      si_set_controller_state(main_nes_controller_state,
+                              main_ps2_controller_state);
   }
 
   dirty = 1;

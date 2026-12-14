@@ -107,6 +107,8 @@ static int si_phase;
 static int si_phase_timer;
 static int si_steps; /* pasos de la partida; sirve para las animaciones */
 static int si_elapsed_ms;
+static uint8_t si_nes_buttons;
+static uint8_t si_ps2_buttons;
 static uint32_t si_rng = 0x9E3779B9;
 
 /* Lo que si_render tiene que dibujar. */
@@ -328,7 +330,9 @@ static void si_move_shot(void) {
 /* Lee el mando: izquierda/derecha mantenidas mueven 1 px por paso y A (o
  * arriba) mantenido dispara. Un solo disparo de la nave a la vez. */
 static void si_update_ship(void) {
-  uint32_t held = IO_IN(IO_BUTTONS);
+  /* El estado ya fue normalizado por main.c; no dependemos de un IO_BUTTONS
+   * que no existe en todas las configuraciones del SoC. */
+  uint32_t held = (uint32_t)(si_nes_buttons | si_ps2_buttons);
   int left = (held & SI_HELD_LEFT) != 0, right = (held & SI_HELD_RIGHT) != 0;
   if (left && !right && si_ship_x > SI_SHIP_MIN_X)
     si_ship_x--;
@@ -734,9 +738,16 @@ uint32_t si_get_score(void) {
   return (uint32_t)si_score;
 }
 
+void si_set_controller_state(uint8_t nes_buttons, uint8_t ps2_buttons) {
+  si_nes_buttons = nes_buttons;
+  si_ps2_buttons = ps2_buttons;
+}
+
 void si_init(GameMode mode) {
   (void)mode; /* todos los modos se juegan como 1 PLAYER por ahora */
   pantallas_evento(PANT_APAGAR);
+  si_nes_buttons = 0;
+  si_ps2_buttons = 0;
   si_wave = 1;
   si_lives = SI_START_LIVES;
   si_score = 0;

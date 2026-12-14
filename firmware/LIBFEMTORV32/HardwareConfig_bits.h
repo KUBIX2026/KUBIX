@@ -52,6 +52,12 @@
 #define I2C_DATA_OFFSET       0x08
 #define I2C_PRESCALER_OFFSET  0x0C
 
+// I2S register offsets (matching perip_i2s.v addr[3:0]; Equipo I)
+#define I2S_CONTROL_OFFSET 0x00   // R/W: [0] EN, [1] FLUSH (pulso), [2] CLR_ERR (pulso)
+#define I2S_STATUS_OFFSET  0x04   // R: [10:0] LEVEL, [16] EMPTY, [17] FULL, [18] UNDERFLOW, [19] OVERFLOW, [20] RUN
+#define I2S_DATA_OFFSET    0x08   // W: [7:0] muestra u8 (128 = silencio)
+#define I2S_CLKDIV_OFFSET  0x0C   // R/W: [15:0] DIV, Fs = clk / (32 * DIV); se escribe con RUN = 0
+
 // MAPPED SPI FLASH base address
 #define MAPPED_SPI_FLASH_BASE 0x00800000
 

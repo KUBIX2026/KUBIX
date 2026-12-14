@@ -144,8 +144,6 @@ static void score_save(void) {
 #ifdef SCORES_USE_EEPROM
   uint8_t header[2] = {SCORE_EEPROM_MAGIC, SCORE_EEPROM_VERSION};
   uint8_t bytes[8];
-  if (eeprom_write_block(SCORE_EEPROM_BASE, header, sizeof(header)) != HW_I2C_OK)
-    return;
   for (int game = 0; game < SCORE_GAME_COUNT; game++)
     for (int row = 0; row < SCORE_TOP_N; row++) {
       score_encode_entry(&score_table[game][row], bytes);
@@ -153,6 +151,8 @@ static void score_save(void) {
                              sizeof(bytes)) != HW_I2C_OK)
         return;
     }
+  /* La marca va al final: si se corta la luz a medias, no queda basura. */
+  eeprom_write_block(SCORE_EEPROM_BASE, header, sizeof(header));
 #endif
 }
 

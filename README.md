@@ -507,6 +507,62 @@ el periférico. El menú de juegos no genera sonido por sí solo.
 Para volver al perfil I²C con NES, desconecta el amplificador y ejecuta
 `make -C rtl ICEBREAKER.all`.
 
+### Audio I²S en Tang Nano 9K (Equipo I)
+
+El periférico `perip_i2s` está en `0x00460000` (`cs[6]`) y saca audio por
+I²S hacia un amplificador MAX98357A. Los pines están en
+`rtl/boards/gowin/kubix_tang_nano_9k.cst`: BCLK en el 68, LRC en el 69 y DIN
+en el 70 (LVCMOS33). Alimenta el MAX98357A desde el pin de 5 V, con tierra
+común y `SD_MODE` en alto. La sección anterior describe un perfil viejo del
+iCEBreaker en el que I²S e I²C compartían `0x00460000`; en el `SOC.v` actual
+I²C está en `0x00450000` e I²S en `0x00460000`.
+
+| Registro | Offset | Dirección | Bits | Acceso | Efecto |
+|---|---:|---:|---|---|---|
+| CONTROL | `0x0` | `0x00460000` | `[0]` EN, `[1]` FLUSH, `[2]` CLR_ERR | R/W | EN arranca o para el transmisor al final de la trama; FLUSH vacía la FIFO y CLR_ERR borra las banderas (pulsos, leen 0) |
+| STATUS | `0x4` | `0x00460004` | `[10:0]` LEVEL, `[16]` EMPTY, `[17]` FULL, `[18]` UNDERFLOW, `[19]` OVERFLOW, `[20]` RUN | R | Sin efecto al leer; UNDERFLOW y OVERFLOW quedan en 1 hasta CLR_ERR |
+| DATA | `0x8` | `0x00460008` | `[7:0]` muestra u8 (128 = silencio) | W | Mete la muestra en la FIFO de 1024; con la FIFO llena se descarta y sube OVERFLOW |
+| CLKDIV | `0xC` | `0x0046000C` | `[15:0]` DIV | R/W | `Fs = 27 MHz / (32 · DIV)`; solo se escribe con RUN = 0 y DIV ≥ 4 |
+
+Con la FIFO vacía el periférico transmite silencio y marca UNDERFLOW, así
+que BCLK y LRCLK no se detienen entre sonidos. El firmware usa `DIV = 53`:
+`27 MHz / (32 · 53) = 15 919.8 Hz`, dentro del rango de 16 kHz del MAX98357A.
+Con `DIV = 49` saldrían 17 219 Hz, que el amplificador no acepta.
+
+En el firmware, `firmware/PROGRAMS/include/i2s/` tiene el driver (`i2s.h`,
+`i2s.c`), el sonido de una voz (`hal_sonido.h`, `hal_sonido.c`), los
+sonidos (`sonidos.c`, `sonidos.h`) y `efectos.c`, que decide qué suena en
+cada evento del menú y de los juegos. `main.c` llama a `sonido_iniciar()` al
+arrancar y a `audio_servicio()` en cada vuelta del bucle; para sonar algo
+desde C basta con `SONAR(nombre)`.
+
+- `audio_servicio()` deja 1020 muestras en la FIFO, 64 ms de sonido por
+  delante. Corre desde la RAM y lee la flash de a 4 muestras. En
+  `make sim_audio`, llenar la FIFO desde vacía tomó 39 919 ciclos para 1020
+  muestras: unos 39 ciclos por muestra, o sea 39 × 15 919.8 / 27·10⁶ = 2.3 %
+  de la CPU mientras suena algo. Sin nada sonando vuelve en la primera
+  comparación (la versión anterior gastaba 208 ciclos por muestra escribiendo
+  silencio y 614 por muestra de sonido, 12 % y 36 % de la CPU).
+- Un efecto nuevo corta el anterior (FLUSH). Si la FIFO se vacía a mitad de
+  un sonido, `sonido_huecos()` lo cuenta.
+
+Para agregar un sonido, pon el WAV en `firmware/PROGRAMS/ASSETS/SONIDOS/`,
+agrega una línea a `sonidos.txt` (nombre, archivo, recorte y pico) y ejecuta
+`make sonidos` desde `firmware/PROGRAMS`. `wav2sonidos.py` lo remuestrea a
+15 919.8 Hz con un filtro sinc de banda limitada y escribe `sonidos.c` y
+`sonidos.h`.
+
+Pruebas:
+
+- `make -C rtl sim_audio` simula el `SOC.v` completo con un modelo de la
+  flash SPI y corre `firmware/PROGRAMS/audio_test.c`. Revisa las lecturas de
+  los registros, el costo de `audio_servicio()`, la detección de huecos y que
+  `SONIDO_beep` salga completo por los pines I²S.
+- En la placa, compila la prueba con `make -C rtl NANO9K.fw
+  NANO9K_FW_PROG=audio_test` y grábala como el `main`. Por la UART
+  (57 600 baud) reporta cada prueba; después toca todos los efectos en orden.
+  El `beep` es un La4 (440 Hz): sirve para medir LRCLK con el osciloscopio.
+
 ### Mouse PS/2 en KUBIX
 
 El mouse usa la base MMIO `0x00440000`. El teclado usa `0x00480000`

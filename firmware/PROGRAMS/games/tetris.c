@@ -8,6 +8,7 @@
 #define TETRIS_BOARD_Y 2
 #define TETRIS_PANEL_X 34
 #define TETRIS_TICK_MS 20
+#define TETRIS_COLUMNAS_PANTALLA 16
 
 static EstadoTetris tetris;
 static EstadoTetris tetris_p2;
@@ -57,29 +58,62 @@ static void draw_piece(uint8_t type, uint8_t rot, int px, int py,
               type, asset);
 }
 
-static void draw_board(void) {
-  int row, col;
-  fill_rect(LAYER_BG, 0, 0, 64, 64, COLOR_BLACK);
-  fill_rect(LAYER_BG, TETRIS_BOARD_X - 1, TETRIS_BOARD_Y - 1,
-            TETRIS_COLUMNAS * TETRIS_CELL + 2, TETRIS_FILAS * TETRIS_CELL + 2,
-            0x333);
-  fill_rect(LAYER_BG, TETRIS_BOARD_X, TETRIS_BOARD_Y,
-            TETRIS_COLUMNAS * TETRIS_CELL, TETRIS_FILAS * TETRIS_CELL, 0x001);
+/* Solo se pinta lo que cambio: redibujar la pantalla entera en cada paso
+ * parpadea y es demasiado lento ejecutando desde la flash. */
+#define TETRIS_SOMBRA 8
 
-  for (row = 0; row < TETRIS_FILAS; row++)
-    for (col = 0; col < TETRIS_COLUMNAS; col++) {
-      uint8_t cell = tetris_celda(&tetris, col, row);
-      if (cell)
-        draw_cell(col, row, cell - 1, block_assets[cell - 1]);
+static uint8_t shown[TETRIS_FILAS][TETRIS_COLUMNAS_PANTALLA];
+static uint32_t shown_key[2];
+static uint8_t full_redraw = 1;
+
+static int piece_at(const EstadoTetris *e, int py, int col, int row) {
+  const int8_t *shape = tetris_forma(e->tipo, e->rot);
+  for (int i = 0; i < 4; i++)
+    if (e->px + shape[2 * i] == col &&
+        py + shape[2 * i + 1] - TETRIS_FILAS_OCULTAS == row)
+      return 1;
+  return 0;
+}
+
+/* 0 vacio, 1..7 bloque, 8 sombra */
+static uint8_t cell_code(const EstadoTetris *e, int shadow, int col, int row) {
+  if (!e->juego_terminado && piece_at(e, e->py, col, row))
+    return (uint8_t)(e->tipo + 1);
+  uint8_t cell = tetris_celda(e, col, row);
+  if (cell)
+    return cell;
+  if (!e->juego_terminado && piece_at(e, shadow, col, row))
+    return TETRIS_SOMBRA;
+  return 0;
+}
+
+/* Cambia cuando cambia algo visible; el tablero solo cambia al fijar piezas. */
+static uint32_t view_key(const EstadoTetris *e) {
+  uint32_t k = ((uint32_t)(uint8_t)e->px << 24) ^
+               ((uint32_t)(uint8_t)e->py << 16) ^ ((uint32_t)e->rot << 12) ^
+               ((uint32_t)e->tipo << 8) ^ ((uint32_t)e->siguiente << 4) ^
+               (uint32_t)e->juego_terminado;
+  return k ^ (e->piezas << 18) ^ (e->puntaje << 5) ^ ((uint32_t)e->lineas << 1);
+}
+
+static void update_cells(const EstadoTetris *e, int x0, int y0, int first_col) {
+  int shadow = tetris_sombra_py(e);
+  for (int row = 0; row < TETRIS_FILAS; row++)
+    for (int col = 0; col < e->columnas; col++) {
+      uint8_t code = cell_code(e, shadow, col, row);
+      uint8_t *old = &shown[row][first_col + col];
+      if (!full_redraw && *old == code)
+        continue;
+      *old = code;
+      int x = x0 + col * TETRIS_CELL;
+      int y = y0 + row * TETRIS_CELL;
+      if (code)
+        draw_asset(LAYER_SPRITE, x, y, TETRIS_CELL, TETRIS_CELL,
+                   code == TETRIS_SOMBRA ? BloqueSombra
+                                         : block_assets[code - 1]);
+      else if (!full_redraw)
+        fill_rect(LAYER_SPRITE, x, y, TETRIS_CELL, TETRIS_CELL, TRANSPARENT);
     }
-
-  if (!tetris.juego_terminado) {
-    int shadow = tetris_sombra_py(&tetris);
-    if (shadow != tetris.py)
-      draw_piece(tetris.tipo, tetris.rot, tetris.px, shadow, BloqueSombra);
-    draw_piece(tetris.tipo, tetris.rot, tetris.px, tetris.py,
-               block_assets[tetris.tipo]);
-  }
 }
 
 static void draw_next(void) {
@@ -107,43 +141,6 @@ static void draw_next(void) {
 #define TETRIS_MULTI_P2_X (TETRIS_MULTI_P1_X + TETRIS_MULTI_COLUMNS * TETRIS_MULTI_CELL)
 #define TETRIS_MULTI_PANEL_X 51
 
-static void draw_state_cell(const EstadoTetris *e, int board_x, int col, int row,
-                            const uint16_t *asset) {
-  if (col < 0 || col >= e->columnas || row < 0 || row >= TETRIS_FILAS)
-    return;
-  draw_asset(LAYER_SPRITE, board_x + col * TETRIS_MULTI_CELL,
-             TETRIS_MULTI_BOARD_Y + row * TETRIS_MULTI_CELL,
-             TETRIS_MULTI_CELL, TETRIS_MULTI_CELL, asset);
-}
-
-static void draw_state_piece(const EstadoTetris *e, int board_x,
-                             const uint16_t *asset) {
-  const int8_t *shape = tetris_forma(e->tipo, e->rot);
-  for (int i = 0; i < 4; i++)
-    draw_state_cell(e, board_x, e->px + shape[2 * i],
-                    e->py + shape[2 * i + 1] - TETRIS_FILAS_OCULTAS,
-                    asset);
-}
-
-static void draw_state_board(const EstadoTetris *e, int board_x) {
-  for (int row = 0; row < TETRIS_FILAS; row++)
-    for (int col = 0; col < e->columnas; col++) {
-      uint8_t cell = tetris_celda(e, col, row);
-      if (cell)
-        draw_state_cell(e, board_x, col, row, block_assets[cell - 1]);
-    }
-
-  if (!e->juego_terminado) {
-    int shadow = tetris_sombra_py(e);
-    if (shadow != e->py) {
-      EstadoTetris shadow_state = *e;
-      shadow_state.py = (int8_t)shadow;
-      draw_state_piece(&shadow_state, board_x, BloqueSombra);
-    }
-    draw_state_piece(e, board_x, block_assets[e->tipo]);
-  }
-}
-
 static void draw_shared_next(const EstadoTetris *e, int x, int y) {
   const int8_t *shape = tetris_forma(e->siguiente, 0);
   fill_rect(LAYER_SPRITE, x, y, 12, 12, 0x333);
@@ -157,19 +154,30 @@ static void draw_shared_next(const EstadoTetris *e, int x, int y) {
 /* One horizontal 16-column arena: each player owns an 8-column logical half,
  * while both halves share one visual board and the right edge holds previews. */
 static void draw_shared_game(void) {
-  cleanLayer(LAYER_SPRITE);
-  fill_rect(LAYER_BG, 0, 0, 64, 64, COLOR_BLACK);
-  fill_rect(LAYER_BG, 0, 1, 50, 62, 0x333);
-  fill_rect(LAYER_BG, 1, TETRIS_MULTI_BOARD_Y, 48, 60, 0x001);
-  fill_rect(LAYER_BG, 24, TETRIS_MULTI_BOARD_Y, 1, 60, 0x333);
-  draw_state_board(&tetris, TETRIS_MULTI_P1_X);
-  draw_state_board(&tetris_p2, TETRIS_MULTI_P2_X);
+  uint32_t key1 = view_key(&tetris), key2 = view_key(&tetris_p2);
+  if (!full_redraw && key1 == shown_key[0] && key2 == shown_key[1])
+    return;
+  if (full_redraw) {
+    cleanLayer(LAYER_SPRITE);
+    fill_rect(LAYER_BG, 0, 0, 64, 64, COLOR_BLACK);
+    fill_rect(LAYER_BG, 0, 1, 50, 62, 0x333);
+    fill_rect(LAYER_BG, 1, TETRIS_MULTI_BOARD_Y, 48, 60, 0x001);
+    fill_rect(LAYER_BG, 24, TETRIS_MULTI_BOARD_Y, 1, 60, 0x333);
+  }
+  update_cells(&tetris, TETRIS_MULTI_P1_X, TETRIS_MULTI_BOARD_Y, 0);
+  update_cells(&tetris_p2, TETRIS_MULTI_P2_X, TETRIS_MULTI_BOARD_Y,
+               TETRIS_MULTI_COLUMNS);
   draw_shared_next(&tetris, TETRIS_MULTI_PANEL_X, 3);
   draw_shared_next(&tetris_p2, TETRIS_MULTI_PANEL_X, 17);
+  fill_rect(LAYER_SPRITE, TETRIS_MULTI_PANEL_X, 33, 12, 5, TRANSPARENT);
   draw_number(TETRIS_MULTI_PANEL_X, 33,
               tetris.puntaje > 999 ? 999 : tetris.puntaje, 3);
+  fill_rect(LAYER_SPRITE, TETRIS_MULTI_PANEL_X, 47, 12, 5, TRANSPARENT);
   draw_number(TETRIS_MULTI_PANEL_X, 47,
               tetris_p2.puntaje > 999 ? 999 : tetris_p2.puntaje, 3);
+  shown_key[0] = key1;
+  shown_key[1] = key2;
+  full_redraw = 0;
 }
 
 void tetris_init(GameMode mode) {
@@ -185,10 +193,27 @@ void tetris_init(GameMode mode) {
   pending_move = 0;
   pending_rotate = 0;
   pending_drop = 0;
+  full_redraw = 1;
 }
 
 uint32_t tetris_get_score(void) {
   return tetris.puntaje;
+}
+
+/* Jugador 2 ("2 PLAYER"): mismos controles que el jugador 1, sin pausa. */
+static uint8_t p2_move, p2_rotate, p2_drop;
+
+void tetris_input_p2(int key) {
+  if (key == BTN_LEFT)
+    p2_move = 1;
+  else if (key == BTN_RIGHT)
+    p2_move = 2;
+  else if (key == BTN_DOWN)
+    p2_move = 3;
+  else if (key == BTN_UP)
+    p2_drop = 1;
+  else if (key == BTN_A)
+    p2_rotate = 1;
 }
 
 int tetris_input(int key) {
@@ -223,8 +248,18 @@ int tetris_tick(void) {
   pending_drop = 0;
   pending_rotate = 0;
   tetris_actualizar(&tetris, input);
-  if (tetris_mode != SINGLE)
+  if (tetris_mode == MULTI) {
+    EntradaTetris second = {0, 0, 0, 0, 0, 0};
+    second.izquierda = p2_move == 1;
+    second.derecha = p2_move == 2;
+    second.abajo = p2_move == 3;
+    second.caida_directa = p2_drop;
+    second.rotar_der = p2_rotate;
+    tetris_actualizar(&tetris_p2, second);
+  } else if (tetris_mode != SINGLE) {
     tetris_actualizar(&tetris_p2, input);
+  }
+  p2_move = p2_rotate = p2_drop = 0;
   return (tetris.juego_terminado ||
           (tetris_mode != SINGLE && tetris_p2.juego_terminado))
              ? GAME_REQ_OVER
@@ -236,29 +271,50 @@ void tetris_render(void) {
     draw_shared_game();
     return;
   }
-  cleanLayer(LAYER_SPRITE);
-  draw_board();
+  uint32_t key = view_key(&tetris);
+  if (!full_redraw && key == shown_key[0])
+    return;
+  if (full_redraw) {
+    cleanLayer(LAYER_SPRITE);
+    fill_rect(LAYER_BG, 0, 0, 64, 64, COLOR_BLACK);
+    fill_rect(LAYER_BG, TETRIS_BOARD_X - 1, TETRIS_BOARD_Y - 1,
+              TETRIS_COLUMNAS * TETRIS_CELL + 2, TETRIS_FILAS * TETRIS_CELL + 2,
+              0x333);
+    fill_rect(LAYER_BG, TETRIS_BOARD_X, TETRIS_BOARD_Y,
+              TETRIS_COLUMNAS * TETRIS_CELL, TETRIS_FILAS * TETRIS_CELL, 0x001);
+  }
+  update_cells(&tetris, TETRIS_BOARD_X, TETRIS_BOARD_Y, 0);
+  fill_rect(LAYER_SPRITE, TETRIS_PANEL_X, 5, 28, 14, TRANSPARENT);
   draw_next();
+  fill_rect(LAYER_SPRITE, TETRIS_PANEL_X + 5, 24, 20, 5, TRANSPARENT);
   draw_number(TETRIS_PANEL_X + 5, 24, tetris.puntaje > 99999 ? 99999 : tetris.puntaje, 5);
+  fill_rect(LAYER_SPRITE, TETRIS_PANEL_X + 8, 36, 8, 5, TRANSPARENT);
   draw_number(TETRIS_PANEL_X + 8, 36, tetris.nivel + 1, 2);
+  fill_rect(LAYER_SPRITE, TETRIS_PANEL_X + 8, 48, 12, 5, TRANSPARENT);
   draw_number(TETRIS_PANEL_X + 8, 48, tetris.lineas > 999 ? 999 : tetris.lineas, 3);
+  shown_key[0] = key;
+  full_redraw = 0;
 }
 
 void tetris_pause(void) {
   /* Reuse Pong's exact pause artwork and text. */
+  full_redraw = 1;
   cleanLayer(LAYER_BG);
   cleanLayer(LAYER_SPRITE);
   draw_background(pongPause);
 }
 
 void tetris_game_over(void) {
+  full_redraw = 1;
   tetris_render();
   fill_rect(LAYER_SPRITE, 7, 14, 50, 20, COLOR_RED);
   fill_rect(LAYER_SPRITE, 9, 16, 46, 16, COLOR_BLACK);
   draw_number(22, 22, tetris.puntaje > 99999 ? 99999 : tetris.puntaje, 5);
+  full_redraw = 1; /* lo que venga despues repinta el tablero limpio */
 }
 
 void tetris_mode_menu(void) {
+  full_redraw = 1;
   cleanLayer(LAYER_BG);
   cleanLayer(LAYER_SPRITE);
   draw_background(MenuTetris);

@@ -364,7 +364,9 @@ void __attribute__((interrupt)) isr(void) {
 
   uint8_t ps2 = (uint8_t)(*(volatile uint32_t *)PS2_DATA & 0xFF);
   ps2_controller_state = ps2;
-  enqueue_all(ps2);
+  /* En Tetris de dos jugadores el teclado es solo del segundo. */
+  if (!(screen == GAME && gameIndex == TETRIS && selectedMode == MULTI))
+    enqueue_all(ps2);
 
   if (ps2_mouse_interrupt_pending())
     enqueue_all(ps2_mouse_read_event());
@@ -392,6 +394,24 @@ static void poll_held(void) {
 }
 
 #include "include/kubix_leds.h"
+
+static void poll_p2(void) {
+  static uint8_t prev;
+  static uint64_t next_ms;
+  if (screen != GAME || gameIndex != TETRIS || selectedMode != MULTI)
+    return;
+  uint8_t cur = ps2_controller_state;
+  uint8_t pressed = cur & (uint8_t)~prev;
+  prev = cur;
+  uint64_t now = milliseconds();
+  if (now >= next_ms) { /* las direcciones se repiten */
+    next_ms = now + 120;
+    pressed |= cur & 0xF0;
+  }
+  for (int i = 0; i < BTN_COUNT; i++)
+    if ((pressed & (1u << i)) && bit_to_key[i])
+      tetris_input_p2(bit_to_key[i]);
+}
 
 static const uint16_t *menu_asset_for(int index) {
   switch (index) {
@@ -626,6 +646,8 @@ static void handle_time(void) {
   next_ms = now + (gameIndex == TETRIS ? TETRIS_TICK_MS : GAME_TICK_MS);
 
   dirty = 1;
+  if (gameIndex == PONG)
+    pong_set_controller_state(nes_controller_state, ps2_controller_state);
   int status = games[gameIndex].tick();
   extras_tick(gameIndex);
   apply_game_status(status);
@@ -728,6 +750,7 @@ int main(void) {
   static uint32_t next_dbg = 0;
   for (;;) {
     poll_held();
+    poll_p2();
     int key = key_pop();
     if (key) {
       handle_key(key);

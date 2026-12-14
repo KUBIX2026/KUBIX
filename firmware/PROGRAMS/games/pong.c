@@ -209,7 +209,7 @@ void pong_update(void) {
   }
   pending_player_move = 0;
 
-  /* SINGLE uses the CPU; MULTI and LOCAL use separate input devices. */
+  /* SINGLE uses the CPU; MULTI (2 PLAYER) uses the NES and the PS/2 keyboard. */
   if (pong_mode == SINGLE)
     move_cpu();
 

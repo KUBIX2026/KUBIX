@@ -1,6 +1,26 @@
 #include "spaceInvaders.h"
+#include "../include/M5STACK.h"
+#include "../include/max7219.h"
 
-/* el fondo y las barreras van en LAYER_BG; lo que se mueve, en
+/* Space Invaders para la pantalla HUB75 de 64x64, con la estructura de pong.c.
+ *
+ * Controles (1 PLAYER): todo llega como eventos por si_input, igual que en
+ * los demas juegos. Izquierda/derecha mueven la nave (main.c repite la tecla
+ * mientras se mantiene), A dispara, Start pausa y B vuelve al menu de modos.
+ *
+ * 2 PLAYER: cooperativo en la misma pantalla, una nave por jugador contra la
+ * misma formacion. Cada nave tiene su disparo; el puntaje y las vidas son del
+ * equipo. main.c pasa en cada tick el estado de los dos mandos (NES y teclado
+ * PS/2) con si_set_controller_state, como pong_set_controller_state: mantener
+ * izquierda/derecha mueve 1 px por tick y cada pulsacion de A dispara. Start
+ * y B siguen llegando por si_input.
+ *
+ * Pantallas auxiliares: la matriz MAX7219 muestra vidas y oleada (con aviso
+ * al matar un alien, al perder una vida y en cada oleada nueva); la M5 hace
+ * una explosion cuando muere un alien o una nave y la calavera al perder. El
+ * fin de partida en la MAX7219 lo pone main.c (game over o record).
+ *
+ * Dibujo: el fondo y las barreras van en LAYER_BG; lo que se mueve, en
  * LAYER_SPRITE. En cada paso se borra solo lo que cambio y se vuelve a pintar
  * lo que quedo debajo de lo borrado.
  */
@@ -10,12 +30,14 @@
 
 #define SI_HUD_H 7 /* franja de arriba con el puntaje y las vidas */
 #define SI_ROWS 4
-#define SI_COLS 6
+#define SI_COLS 5 /* eran 6: con una columna menos la pantalla se ve menos llena */
 #define SI_ALIEN_W 7
 #define SI_ALIEN_H 5
-#define SI_PITCH_X 9
+#define SI_PITCH_X 10 /* eran 9: 3 px libres entre columnas en vez de 2 */
 #define SI_PITCH_Y 7
-#define SI_FORMATION_X 6
+/* La formacion empieza centrada: (64 - 47) / 2 = 8 con 5 columnas. */
+#define SI_FORMATION_W ((SI_COLS - 1) * SI_PITCH_X + SI_ALIEN_W)
+#define SI_FORMATION_X ((64 - SI_FORMATION_W) / 2)
 #define SI_FORMATION_Y 14
 #define SI_DROP 3
 #define SI_MARCH_MIN 4
@@ -25,11 +47,24 @@
 #define SI_SHIP_START_X 28
 #define SI_SHIP_MIN_X 1
 #define SI_SHIP_MAX_X (64 - SI_SHIP_W - 1)
+#define SI_SHIP_STEP 2 /* px por cada izquierda/derecha que llega */
+#define SI_PLAYERS 2
+/* Con 2 jugadores las naves empiezan a los lados, simetricas respecto al
+ * centro; la del jugador 2 se pinta con amarillo donde la 1 es blanca. */
+#define SI_SHIP1_START_X 18
+#define SI_SHIP2_START_X (64 - SI_SHIP_W - SI_SHIP1_START_X)
+#define SI_SHIP_COLOR 0xEEF    /* blanco de siPlayer y siPlayerExplosion */
+#define SI_SHIP2_COLOR 0xFE3   /* ningun alien es amarillo */
+/* Bits del estado de los mandos que llega por si_set_controller_state
+ * (orden del NES: A, B, Select, Start, arriba, abajo, izquierda, derecha). */
+#define SI_PAD_A (1u << 0)
+#define SI_PAD_LEFT (1u << 6)
+#define SI_PAD_RIGHT (1u << 7)
 #define SI_START_LIVES 3
 #define SI_LIFE_W 5
 #define SI_LIFE_H 3
 #define SI_SHOT_H 3
-#define SI_SHOT_SPEED 2 /* px por paso */
+#define SI_SHOT_SPEED 1 /* px por paso; eran 2, en el panel se veia muy rapido */
 #define SI_DYING_STEPS 70
 #define SI_ALIEN_SHOTS 3
 #define SI_ALIEN_SHOT_W 2
@@ -84,11 +119,16 @@ typedef struct {
   int timer;
 } SiExplosion;
 
-static int si_ship_x;
+/* Una entrada por jugador; con 1 PLAYER solo se usa la [0]. */
+static int si_players; /* 1 o 2 */
+static int si_ship_x[SI_PLAYERS];
+static SiShot si_shot[SI_PLAYERS];
+static int si_fire_request[SI_PLAYERS]; /* A se presiono desde el ultimo paso */
+static int si_pending_move[SI_PLAYERS]; /* px a mover en el siguiente paso */
+static uint8_t si_pad[SI_PLAYERS]; /* estado anterior del mando (2 jugadores) */
+static int si_dead_ship;           /* la nave que exploto (SI_DYING) */
 static int si_lives;
 static int si_score;
-static SiShot si_shot;
-static int si_fire_request; /* A se presiono desde el ultimo paso */
 static SiFormation si_aliens;
 static SiShot si_alien_shots[SI_ALIEN_SHOTS];
 static int si_alien_shot_timer;
@@ -120,11 +160,21 @@ static const uint16_t *const si_alien_sprites[3][2] = {
 
 /* ---------------------------------------------------------------- ayudas */
 
-static int si_random_below(int n) { /* xorshift32 */
-  si_rng ^= si_rng << 13;
-  si_rng ^= si_rng >> 17;
-  si_rng ^= si_rng << 5;
-  return (int)(si_rng % (uint32_t)n);
+/* Numero al azar de 0 a n-1 (n >= 1) sin el residuo %: el procesador (RV32I)
+ * no divide por hardware. Se toman los bits justos para llegar a n-1 y se
+ * repite si sale n o mas (menos de 2 intentos en promedio). */
+static int si_random_below(int n) {
+  uint32_t mask = 0;
+  while (mask < (uint32_t)(n - 1))
+    mask = (mask << 1) | 1;
+  uint32_t r;
+  do {
+    si_rng ^= si_rng << 13; /* xorshift32 */
+    si_rng ^= si_rng >> 17;
+    si_rng ^= si_rng << 5;
+    r = si_rng & mask;
+  } while (r >= (uint32_t)n);
+  return (int)r;
 }
 
 static int si_overlaps(int ax, int ay, int aw, int ah, int bx, int by, int bw,
@@ -153,9 +203,15 @@ static int si_march_interval(void) {
   return steps < SI_MARCH_MIN ? SI_MARCH_MIN : steps;
 }
 
+/* Pasos hasta el siguiente disparo de los aliens: de slowest/3 a
+ * slowest/3 + slowest - 1, con slowest = 70 - 8 * (oleada - 1) hasta la
+ * oleada 6. Los tercios van en tabla para no dividir por 3. */
+static const uint8_t si_fire_slowest[6] = {70, 62, 54, 46, 38, 30};
+static const uint8_t si_fire_third[6] = {23, 20, 18, 15, 12, 10};
+
 static int si_fire_delay(void) {
-  int slowest = 70 - 8 * (si_wave > 6 ? 5 : si_wave - 1);
-  return slowest / 3 + si_random_below(slowest);
+  int k = si_wave > 6 ? 5 : si_wave - 1;
+  return si_fire_third[k] + si_random_below(si_fire_slowest[k]);
 }
 
 static int si_saucer_delay(void) { return 900 + si_random_below(600); }
@@ -181,6 +237,12 @@ static void si_add_score(int points) {
   si_hud_changed = 1;
 }
 
+static int si_ship_start_x(int p) {
+  if (si_players == 1)
+    return SI_SHIP_START_X;
+  return p ? SI_SHIP2_START_X : SI_SHIP1_START_X;
+}
+
 static void si_start_wave(void) {
   SiFormation *f = &si_aliens;
   int lower = si_wave > 4 ? 3 : si_wave - 1; /* cada oleada empieza mas abajo */
@@ -199,8 +261,10 @@ static void si_start_wave(void) {
       si_shield_broken[s][i] = 0;
     si_shield_dirty[s] = 1;
   }
-  si_ship_x = SI_SHIP_START_X;
-  si_shot.active = 0;
+  for (int p = 0; p < SI_PLAYERS; p++) {
+    si_ship_x[p] = si_ship_start_x(p);
+    si_shot[p].active = 0;
+  }
   for (int i = 0; i < SI_ALIEN_SHOTS; i++)
     si_alien_shots[i].active = 0;
   for (int i = 0; i < SI_EXPLOSIONS; i++)
@@ -259,14 +323,32 @@ static void si_aliens_eat_shields(void) {
     }
 }
 
+/* Columna de la formacion en la que cae dx (px desde f->x), o -1 si queda a
+ * la izquierda. Resta el paso en vez de dividir (no hay division por
+ * hardware); *rest queda con los px dentro de la columna. */
+static int si_column_at(int dx, int *rest) {
+  int c = 0;
+  if (dx < 0)
+    return -1;
+  while (dx >= SI_PITCH_X && c < SI_COLS) {
+    dx -= SI_PITCH_X;
+    c++;
+  }
+  *rest = dx;
+  return c;
+}
+
 static int si_hit_alien(int x, int y) {
   SiFormation *f = &si_aliens;
-  int dx = x - f->x, dy = y - f->y;
-  if (dx < 0 || dy < 0)
+  int dx, dy = y - f->y, r = 0;
+  int c = si_column_at(x - f->x, &dx);
+  if (c < 0 || c >= SI_COLS || dy < 0)
     return 0;
-  int c = dx / SI_PITCH_X, r = dy / SI_PITCH_Y;
-  if (c >= SI_COLS || r >= SI_ROWS || dx % SI_PITCH_X >= SI_ALIEN_W ||
-      dy % SI_PITCH_Y >= SI_ALIEN_H || !f->alive[r][c])
+  while (dy >= SI_PITCH_Y && r < SI_ROWS) {
+    dy -= SI_PITCH_Y;
+    r++;
+  }
+  if (r >= SI_ROWS || dx >= SI_ALIEN_W || dy >= SI_ALIEN_H || !f->alive[r][c])
     return 0;
   f->alive[r][c] = 0;
   f->alive_count--;
@@ -285,60 +367,59 @@ static int si_hit_saucer(int x, int y) {
   return u->points;
 }
 
-static void si_move_shot(void) {
-  si_shot.y--;
-  if (si_shot.y < SI_HUD_H) {
-    si_shot.active = 0;
+static void si_move_shot(SiShot *shot) {
+  shot->y--;
+  if (shot->y < SI_HUD_H) {
+    shot->active = 0;
     return;
   }
-  int points = si_hit_alien(si_shot.x, si_shot.y);
+  int points = si_hit_alien(shot->x, shot->y);
   if (!points)
-    points = si_hit_saucer(si_shot.x, si_shot.y);
+    points = si_hit_saucer(shot->x, shot->y);
   if (points) {
     si_add_score(points);
-    si_shot.active = 0;
+    shot->active = 0;
+    kubix_led_space_enemy((unsigned)si_lives, (unsigned)si_wave);
+    pantallas_evento(PANT_EXPLOSION);
     return;
   }
-  if (si_hit_shield(si_shot.x, si_shot.y)) {
-    si_shot.active = 0;
+  if (si_hit_shield(shot->x, shot->y)) {
+    shot->active = 0;
     return;
   }
   for (int i = 0; i < SI_ALIEN_SHOTS; i++) {
     SiShot *a = &si_alien_shots[i];
-    if (a->active && si_overlaps(si_shot.x, si_shot.y, 1, SI_SHOT_H, a->x,
-                                 a->y, SI_ALIEN_SHOT_W, SI_ALIEN_SHOT_H)) {
+    if (a->active && si_overlaps(shot->x, shot->y, 1, SI_SHOT_H, a->x, a->y,
+                                 SI_ALIEN_SHOT_W, SI_ALIEN_SHOT_H)) {
       a->active = 0;
-      si_shot.active = 0;
+      shot->active = 0;
       return;
     }
   }
 }
 
-/* Botones presionados ahora, tal como los guarda el hardware del mando en su
- * registro (nes_top.v): bit 0 A, 4 arriba, 6 izquierda, 7 derecha. */
-#define SI_HELD_A 0x01
-#define SI_HELD_UP 0x10
-#define SI_HELD_LEFT 0x40
-#define SI_HELD_RIGHT 0x80
-
-/* Lee el mando: izquierda/derecha mantenidas mueven 1 px por paso y A (o
- * arriba) mantenido dispara. Un solo disparo de la nave a la vez. */
-static void si_update_ship(void) {
-  uint32_t held = IO_IN(IO_BUTTONS);
-  int left = (held & SI_HELD_LEFT) != 0, right = (held & SI_HELD_RIGHT) != 0;
-  if (left && !right && si_ship_x > SI_SHIP_MIN_X)
-    si_ship_x--;
-  if (right && !left && si_ship_x < SI_SHIP_MAX_X)
-    si_ship_x++;
-  if ((si_fire_request || (held & (SI_HELD_A | SI_HELD_UP))) &&
-      !si_shot.active) {
-    si_shot.x = si_ship_x + SI_SHIP_W / 2;
-    si_shot.y = SI_SHIP_Y - SI_SHOT_H;
-    si_shot.active = 1;
+/* Aplica lo que llego desde el ultimo paso, como pong_update: mueve cada nave
+ * lo pedido (1 PLAYER: SI_SHIP_STEP px por cada izquierda/derecha; al
+ * mantener la tecla main.c la repite) y dispara si se presiono A. Un solo
+ * disparo por nave a la vez. */
+static void si_update_ships(void) {
+  for (int p = 0; p < si_players; p++) {
+    SiShot *shot = &si_shot[p];
+    si_ship_x[p] += si_pending_move[p];
+    if (si_ship_x[p] < SI_SHIP_MIN_X)
+      si_ship_x[p] = SI_SHIP_MIN_X;
+    if (si_ship_x[p] > SI_SHIP_MAX_X)
+      si_ship_x[p] = SI_SHIP_MAX_X;
+    si_pending_move[p] = 0;
+    if (si_fire_request[p] && !shot->active) {
+      shot->x = si_ship_x[p] + SI_SHIP_W / 2;
+      shot->y = SI_SHIP_Y - SI_SHOT_H;
+      shot->active = 1;
+    }
+    si_fire_request[p] = 0;
+    for (int i = 0; i < SI_SHOT_SPEED && shot->active; i++)
+      si_move_shot(shot);
   }
-  si_fire_request = 0;
-  for (int i = 0; i < SI_SHOT_SPEED && si_shot.active; i++)
-    si_move_shot();
 }
 
 /* Avanza la formacion un pixel; al tocar un borde baja y cambia de sentido. */
@@ -374,7 +455,8 @@ static int si_aliens_landed(void) {
   return 0;
 }
 
-/* Dispara desde el alien mas bajo de una columna; a veces apunta a la nave. */
+/* Dispara desde el alien mas bajo de una columna; a veces apunta a una nave
+ * (con 2 jugadores, a cualquiera de las dos). */
 static void si_update_alien_fire(void) {
   if (--si_alien_fire_timer > 0)
     return;
@@ -397,8 +479,8 @@ static void si_update_alien_fire(void) {
   if (count == 0)
     return;
   if (si_random_below(3) == 0) {
-    int d = si_ship_x + SI_SHIP_W / 2 - f->x;
-    int c = d < 0 ? -1 : d / SI_PITCH_X;
+    int target = si_players == 2 ? si_random_below(2) : 0, rest;
+    int c = si_column_at(si_ship_x[target] + SI_SHIP_W / 2 - f->x, &rest);
     for (int i = 0; i < count; i++)
       if (columns[i] == c)
         aimed = c;
@@ -412,14 +494,24 @@ static void si_update_alien_fire(void) {
   si_alien_shots[slot].active = 1;
 }
 
-static void si_kill_ship(void) {
+/* Las vidas son del equipo: si cae cualquiera de las naves se pierde una y
+ * todo se detiene mientras explota. */
+static void si_kill_ship(int p) {
   si_lives--;
-  si_shot.active = 0;
+  si_dead_ship = p;
+  for (int q = 0; q < SI_PLAYERS; q++)
+    si_shot[q].active = 0;
   for (int i = 0; i < SI_ALIEN_SHOTS; i++)
     si_alien_shots[i].active = 0;
   si_phase = SI_DYING;
   si_phase_timer = SI_DYING_STEPS;
   si_hud_changed = 1;
+  /* La ultima vida no se avisa aqui: el fin lo pone main.c. */
+  if (si_lives > 0)
+    kubix_led_space_life_lost((unsigned)si_lives, (unsigned)si_wave);
+  else
+    kubix_led_space_update(0, (unsigned)si_wave);
+  pantallas_evento(PANT_EXPLOSION);
 }
 
 static void si_update_alien_shots(void) {
@@ -437,12 +529,13 @@ static void si_update_alien_shots(void) {
       a->active = 0;
       continue;
     }
-    if (si_overlaps(a->x, a->y, SI_ALIEN_SHOT_W, SI_ALIEN_SHOT_H,
-                    si_ship_x + 1, SI_SHIP_Y + 1, SI_SHIP_W - 2,
-                    SI_SHIP_H - 1)) {
-      si_kill_ship();
-      return;
-    }
+    for (int p = 0; p < si_players; p++)
+      if (si_overlaps(a->x, a->y, SI_ALIEN_SHOT_W, SI_ALIEN_SHOT_H,
+                      si_ship_x[p] + 1, SI_SHIP_Y + 1, SI_SHIP_W - 2,
+                      SI_SHIP_H - 1)) {
+        si_kill_ship(p);
+        return;
+      }
   }
 }
 
@@ -483,12 +576,12 @@ static int si_step(void) {
   if (si_phase == SI_DYING) {
     if (--si_phase_timer > 0)
       return 0;
-    si_ship_x = SI_SHIP_START_X;
+    si_ship_x[si_dead_ship] = si_ship_start_x(si_dead_ship);
     si_phase = SI_PLAYING;
     return si_lives == 0;
   }
 
-  si_update_ship();
+  si_update_ships();
   if (--si_aliens.march_timer == 0) {
     si_march();
     if (si_aliens_landed())
@@ -506,6 +599,7 @@ static int si_step(void) {
     si_phase = SI_WAVE_INTRO;
     si_phase_timer = SI_WAVE_INTRO_STEPS;
     si_hud_changed = 1;
+    kubix_led_space_wave((unsigned)si_lives, (unsigned)si_wave);
   }
   return 0;
 }
@@ -513,12 +607,17 @@ static int si_step(void) {
 /* ---------------------------------------------------------------- dibujo */
 
 /* Sprite en la capa de sprites sin escribir sus pixeles transparentes (asi no
- * borra lo que tiene debajo), recortado a la pantalla. */
-static void si_draw_sprite(const uint16_t *sprite, int x, int y, int w, int h) {
+ * borra lo que tiene debajo), recortado a la pantalla. Con ship2 el blanco de
+ * la nave sale amarillo (la nave del jugador 2). El sprite se recorre con un
+ * puntero, sin calcular row * w. */
+static void si_draw_sprite(const uint16_t *sprite, int x, int y, int w, int h,
+                           int ship2) {
   for (int row = 0; row < h; row++)
     for (int col = 0; col < w; col++) {
-      uint16_t c = sprite[row * w + col];
+      uint16_t c = *sprite++;
       int px = x + col, py = y + row;
+      if (ship2 && c == SI_SHIP_COLOR)
+        c = SI_SHIP2_COLOR;
       if (c != TRANSPARENT && px >= 0 && px < 64 && py >= 0 && py < 64)
         hub75_draw_pixel(LAYER_SPRITE, (uint8_t)px, (uint8_t)py, c);
     }
@@ -529,7 +628,8 @@ static void si_draw_shield(int s) {
   for (int y = 0; y < SI_SHIELD_H; y++)
     for (int x = 0; x < SI_SHIELD_W; x++) {
       int px = si_shield_x(s) + x, py = SI_SHIELD_Y + y, i = y * SI_SHIELD_W + x;
-      uint16_t c = si_shield_solid(s, i) ? siBunker[i] : siField[py * 64 + px];
+      uint16_t c =
+          si_shield_solid(s, i) ? siBunker[i] : bg_image_pixel(&siField, px, py);
       hub75_draw_pixel(LAYER_BG, (uint8_t)px, (uint8_t)py, c);
     }
 }
@@ -547,18 +647,25 @@ static void si_draw_hud(void) {
   fill_rect(LAYER_SPRITE, 0, 0, 64, SI_HUD_H, TRANSPARENT);
   text_draw(LAYER_SPRITE, 1, 1, score, COLOR_WHITE, 1);
   for (int i = 0; i < si_lives && i < SI_START_LIVES; i++)
-    si_draw_sprite(siLifeIcon, 58 - i * 6, 2, SI_LIFE_W, SI_LIFE_H);
+    si_draw_sprite(siLifeIcon, 58 - i * 6, 2, SI_LIFE_W, SI_LIFE_H, 0);
 }
 
-/* Todo lo que va en la capa de sprites, en orden de abajo hacia arriba. */
-enum { SI_DRAW_NONE, SI_DRAW_SPRITE, SI_DRAW_NUMBER, SI_DRAW_BANNER };
+/* Todo lo que va en la capa de sprites, en orden de abajo hacia arriba.
+ * SI_DRAW_SHIP2 es un sprite con los colores de la nave del jugador 2. */
+enum {
+  SI_DRAW_NONE,
+  SI_DRAW_SPRITE,
+  SI_DRAW_SHIP2,
+  SI_DRAW_NUMBER,
+  SI_DRAW_BANNER
+};
 enum {
   SI_OBJ_ALIENS = 0,
   SI_OBJ_SAUCER = SI_OBJ_ALIENS + SI_ROWS * SI_COLS,
   SI_OBJ_EXPLOSIONS,
-  SI_OBJ_SHIP = SI_OBJ_EXPLOSIONS + SI_EXPLOSIONS,
-  SI_OBJ_SHOT,
-  SI_OBJ_ALIEN_SHOTS,
+  SI_OBJ_SHIPS = SI_OBJ_EXPLOSIONS + SI_EXPLOSIONS,
+  SI_OBJ_SHOTS = SI_OBJ_SHIPS + SI_PLAYERS,
+  SI_OBJ_ALIEN_SHOTS = SI_OBJ_SHOTS + SI_PLAYERS,
   SI_OBJ_BANNER = SI_OBJ_ALIEN_SHOTS + SI_ALIEN_SHOTS,
   SI_OBJECTS
 };
@@ -624,18 +731,20 @@ static void si_build(SiDraw now[SI_OBJECTS]) {
       si_set_sprite(&now[SI_OBJ_EXPLOSIONS + i], siAlienExplosion, e->x, e->y,
                     SI_ALIEN_W, SI_ALIEN_H);
   }
-  if (si_phase == SI_DYING || (si_phase == SI_ENDING && si_lives == 0)) {
-    const uint16_t *boom =
-        (si_steps >> 3) & 1 ? siPlayerExplosion2 : siPlayerExplosion1;
-    si_set_sprite(&now[SI_OBJ_SHIP], boom, si_ship_x, SI_SHIP_Y, SI_SHIP_W,
-                  SI_SHIP_H);
-  } else {
-    si_set_sprite(&now[SI_OBJ_SHIP], siPlayer, si_ship_x, SI_SHIP_Y,
-                  SI_SHIP_W, SI_SHIP_H);
+  int exploding =
+      si_phase == SI_DYING || (si_phase == SI_ENDING && si_lives == 0);
+  const uint16_t *boom =
+      (si_steps >> 3) & 1 ? siPlayerExplosion2 : siPlayerExplosion1;
+  for (int p = 0; p < si_players; p++) {
+    SiDraw *d = &now[SI_OBJ_SHIPS + p];
+    si_set_sprite(d, exploding && p == si_dead_ship ? boom : siPlayer,
+                  si_ship_x[p], SI_SHIP_Y, SI_SHIP_W, SI_SHIP_H);
+    if (p == 1)
+      d->kind = SI_DRAW_SHIP2;
+    if (si_shot[p].active)
+      si_set_sprite(&now[SI_OBJ_SHOTS + p], siPlayerBullet, si_shot[p].x,
+                    si_shot[p].y, 1, SI_SHOT_H);
   }
-  if (si_shot.active)
-    si_set_sprite(&now[SI_OBJ_SHOT], siPlayerBullet, si_shot.x, si_shot.y, 1,
-                  SI_SHOT_H);
   const uint16_t *bullet = (si_steps >> 2) & 1 ? siAlienBullet2 : siAlienBullet1;
   for (int i = 0; i < SI_ALIEN_SHOTS; i++)
     if (si_alien_shots[i].active)
@@ -653,7 +762,9 @@ static void si_draw_object(const SiDraw *d) {
   char text[12] = "WAVE ";
   switch (d->kind) {
   case SI_DRAW_SPRITE:
-    si_draw_sprite(d->sprite, d->x, d->y, d->w, d->h);
+  case SI_DRAW_SHIP2:
+    si_draw_sprite(d->sprite, d->x, d->y, d->w, d->h,
+                   d->kind == SI_DRAW_SHIP2);
     break;
   case SI_DRAW_NUMBER:
     text[0] = 0;
@@ -710,7 +821,7 @@ static void si_draw_changes(void) {
 }
 
 static void si_draw_all(void) {
-  draw_background(siField);
+  draw_bg_image(&siField);
   for (int s = 0; s < SI_SHIELDS; s++) {
     si_draw_shield(s);
     si_shield_dirty[s] = 0;
@@ -724,19 +835,27 @@ static void si_draw_all(void) {
 
 /* ------------------------------------------------------ funciones GameOps */
 
-uint32_t si_get_score(void) {
-  return (uint32_t)si_score;
+/* Olvida lo que llego antes de empezar o de pausar. El mando se toma como
+ * si todo estuviera presionado: el A con el que se eligio el modo o se
+ * reanudo no dispara; hay que soltarlo y volver a presionarlo. */
+static void si_clear_input(void) {
+  for (int p = 0; p < SI_PLAYERS; p++) {
+    si_fire_request[p] = 0;
+    si_pending_move[p] = 0;
+    si_pad[p] = 0xFF;
+  }
 }
 
 void si_init(GameMode mode) {
-  (void)mode; /* todos los modos se juegan como 1 PLAYER por ahora */
+  si_players = mode == SINGLE ? 1 : 2;
   si_wave = 1;
   si_lives = SI_START_LIVES;
   si_score = 0;
   si_phase = SI_PLAYING;
+  si_dead_ship = 0;
   si_steps = 0;
   si_alien_shot_timer = 0;
-  si_fire_request = 0;
+  si_clear_input();
   si_elapsed_ms = 0;
   si_rng ^= (uint32_t)milliseconds(); /* otra partida, otro azar */
   if (si_rng == 0)
@@ -745,20 +864,49 @@ void si_init(GameMode mode) {
   si_needs_full_render = 1;
   si_changed = 0;
   si_hud_changed = 0;
+  kubix_led_space_start((unsigned)si_lives, (unsigned)si_wave);
 }
 
+/* Puntaje del equipo, para la tabla de records de main.c (solo 1 PLAYER). */
+uint32_t si_get_score(void) { return (uint32_t)si_score; }
+
 int si_input(int key) {
-  switch (key) {
-  case BTN_START:
+  if (key == BTN_START)
     return GAME_REQ_PAUSE;
-  case BTN_B: /* como en Pong: B vuelve al menu de modos */
+  if (key == BTN_B) /* como en Pong: B vuelve al menu de modos */
     return GAME_EXIT_MODE;
+  if (si_players == 2) /* las naves se manejan con si_set_controller_state */
+    return GAME_OK;
+  switch (key) {
+  case BTN_LEFT:
+    si_pending_move[0] = -SI_SHIP_STEP;
+    break;
+  case BTN_RIGHT:
+    si_pending_move[0] = SI_SHIP_STEP;
+    break;
   case BTN_A:
-  case BTN_UP:
-    si_fire_request = 1; /* por si se suelta antes del siguiente paso */
+    si_fire_request[0] = 1; /* se aplica en el siguiente paso */
     break;
   }
   return GAME_OK;
+}
+
+/* 2 jugadores: main.c la llama en cada tick, antes de si_tick, con los botones
+ * mantenidos de cada mando (1 = presionado, bits SI_PAD_*). Mientras se
+ * mantenga izquierda o derecha la nave avanza 1 px por tick (50 px/s, lo
+ * mismo que con 1 PLAYER); A dispara solo al presionarse. */
+void si_set_controller_state(uint8_t p1, uint8_t p2) {
+  uint8_t now[SI_PLAYERS] = {p1, p2};
+  if (si_players != 2)
+    return;
+  for (int p = 0; p < SI_PLAYERS; p++) {
+    uint8_t pressed = now[p] & (uint8_t)~si_pad[p];
+    si_pad[p] = now[p];
+    si_pending_move[p] =
+        ((now[p] & SI_PAD_RIGHT) != 0) - ((now[p] & SI_PAD_LEFT) != 0);
+    if (pressed & SI_PAD_A)
+      si_fire_request[p] = 1;
+  }
 }
 
 int si_tick(void) {
@@ -774,6 +922,7 @@ int si_tick(void) {
     if (si_step()) {
       si_phase = SI_ENDING;
       si_phase_timer = SI_ENDING_STEPS;
+      pantallas_evento(PANT_CALAVERA);
     }
   }
   return GAME_DIRTY;
@@ -802,25 +951,24 @@ void si_render(void) {
   }
 }
 
+/* draw_bg_image pinta toda la capa de fondo: no hace falta limpiarla antes. */
 void si_mode_menu(void) {
-  cleanLayer(LAYER_BG);
   cleanLayer(LAYER_SPRITE);
-  draw_background(siMenu);
+  draw_bg_image(&siMenu);
 }
 
 void si_pause(void) {
   /* La pausa limpia las dos capas: al volver se redibuja todo. */
   si_needs_full_render = 1;
-  cleanLayer(LAYER_BG);
+  si_clear_input(); /* lo que llego antes de la pausa no se aplica al volver */
   cleanLayer(LAYER_SPRITE);
-  draw_background(siPause); /* A RESUME, B QUIT */
+  draw_bg_image(&siPause); /* A RESUME, B QUIT */
 }
 
 void si_over(void) {
   char score[12] = "SCORE ";
   font3x5_append_number(score, (uint16_t)si_score);
-  cleanLayer(LAYER_BG);
   cleanLayer(LAYER_SPRITE);
-  draw_background(siGameOver); /* A RETRY, B QUIT */
+  draw_bg_image(&siGameOver); /* A RETRY, B QUIT */
   text_draw_centered(LAYER_SPRITE, SI_SCORE_BAND_Y, score, COLOR_WHITE, 1);
 }

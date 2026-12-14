@@ -7,6 +7,8 @@
 #include "games/roadFigthers.h"
 #include "games/snake.c"
 #include "games/snake.h"
+#include "games/spaceInvaders.c"
+#include "games/spaceInvaders.h"
 #include "games/tetris.c"
 #include "include/M5STACK.c"
 #include "include/hub75.h"
@@ -32,7 +34,8 @@ static const GameOps games[GAMES_COUNT] = {
     [BREAKOUT] = {0, 0, 0, 0, 0, 0, 0},
     [SNAKE] = {snake_init, snake_input, snake_tick, snake_render,
                snake_mode_menu, snake_pause, snake_over},
-    [SPACE_INVADERS] = {0, 0, 0, 0, 0, 0, 0},
+    [SPACE_INVADERS] = {si_init, si_input, si_tick, si_render, si_mode_menu,
+                        si_pause, si_over},
     [PONG] = {pong_init, pong_input, pong_tick, pong_render, pong_mode_menu,
               pong_pause, pong_game_over},
 };
@@ -283,9 +286,16 @@ static void handle_time(void) {
     return;
   next_ms = now + (gameIndex == TETRIS ? TETRIS_TICK_MS : GAME_TICK_MS);
 
-  if (gameIndex == PONG && selectedMode != SINGLE) {
-    pong_set_controller_state(main_nes_controller_state,
-                              main_ps2_controller_state);
+  if (selectedMode != SINGLE) {
+    if (gameIndex == TETRIS)
+      tetris_set_controller_state(main_nes_controller_state,
+                                  main_ps2_controller_state);
+    else if (gameIndex == PONG)
+      pong_set_controller_state(main_nes_controller_state,
+                                main_ps2_controller_state);
+    else if (gameIndex == SNAKE)
+      snake_set_controller_state(main_nes_controller_state,
+                                 main_ps2_controller_state);
   }
 
   dirty = 1;

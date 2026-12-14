@@ -4,22 +4,11 @@
 #include "games/tetris.c"
 #include "games/pong.c"
 #include "games/pong.h"
-#include "games/roadFigthers.c"
-#include "games/roadFigthers.h"
 #include "games/snake.c"
 #include "games/snake.h"
-#include "games/spaceInvaders.c"
-#include "games/spaceInvaders.h"
 #include "include/hub75.h"
 #include "include/text.h"
 #include <stdint.h>
-
-/* Audio I2S (Equipo I): driver, sonidos y efectos. efectos.c va despues de
- * los juegos porque lee sus contadores (puntaje, rebotes, eventos). */
-#include "include/i2s/i2s.c"
-#include "include/i2s/hal_sonido.c"
-#include "include/i2s/sonidos.c"
-#include "include/i2s/efectos.c"
 
 #ifdef SCORES_USE_EEPROM
 #include "include/i2_eeprom.h"
@@ -222,9 +211,6 @@ static int game_score_value(int game, uint32_t *score) {
   case SNAKE:
     *score = snake_get_score();
     return 1;
-  case SPACE_INVADERS:
-    *score = si_get_score();
-    return 1;
   default:
     return 0;
   }
@@ -259,14 +245,13 @@ int bg_menu = 0;
 static uint8_t game_inited = 0;
 
 static const GameOps games[GAMES_COUNT] = {
-    [ROADF] = {roadF_init, roadF_input, 0, roadF_render, roadF_mode_menu, 0, 0},
+    [ROADF] = {0, 0, 0, 0, 0, 0, 0},
     [TETRIS] = {tetris_init, tetris_input, tetris_tick, tetris_render,
                  tetris_mode_menu, tetris_pause, tetris_game_over},
     [BREAKOUT] = {0, 0, 0, 0, 0, 0, 0},
     [SNAKE] = {snake_init, snake_input, snake_tick, snake_render,
                snake_mode_menu, snake_pause, snake_over},
-    [SPACE_INVADERS] = {si_init, si_input, si_tick, si_render, si_mode_menu,
-                        si_pause, si_over},
+    [SPACE_INVADERS] = {0,0,0,0,0,0,0},
     [PONG] = {pong_init, pong_input, pong_tick, pong_render, pong_mode_menu,
               pong_pause, pong_game_over},
 };
@@ -405,7 +390,6 @@ static void enter_screen(enum SCREEN next) {
     if (gameIndex >= 0 && gameIndex < GAMES_COUNT && games[gameIndex].init) {
       games[gameIndex].init(selectedMode);
     }
-    efecto_inicio_juego(gameIndex);
     game_inited = 1;
   }
 }
@@ -417,11 +401,9 @@ static void apply_game_status(int status) {
     enter_screen(MODE_SELECTOR);
     break;
   case GAME_REQ_PAUSE:
-    efecto_pausa();
     enter_screen(PAUSE);
     break;
   case GAME_REQ_OVER:
-    efecto_fin_juego(gameIndex);
     if (gameIndex == TETRIS)
       tetris_restart_prompt = 0;
     prepare_game_score();
@@ -455,7 +437,6 @@ void update_index_pos(void) {
 }
 
 static void handle_key(int key) {
-  efecto_tecla(screen, key);
   switch (screen) {
   case WATING:
     if (key == BTN_A) {
@@ -624,7 +605,6 @@ static void handle_time(void) {
   pong_set_controller_state(nes_buttons, ps2_buttons);
   tetris_set_controller_state(nes_buttons, ps2_buttons);
   int status = games[gameIndex].tick();
-  efecto_tras_tick(gameIndex);
   apply_game_status(status);
 }
 
@@ -707,7 +687,6 @@ void render(void) {
 int main(void) {
   asm volatile("csrw mtvec, %0" ::"r"(isr));
   asm volatile("csrsi mstatus, 8");
-  sonido_iniciar();
 
   if (!scores_ready)
     score_load();
@@ -716,8 +695,6 @@ int main(void) {
 
   static uint32_t next_dbg = 0;
   for (;;) {
-    audio_servicio(); /* FIFO del I2S llena (64 ms por delante) */
-    poll_held();
     int key = key_pop();
     if (key) {
       handle_key(key);
@@ -725,6 +702,5 @@ int main(void) {
       handle_time();
     }
     render();
-    audio_servicio(); /* otra vez: render() puede tardar */
   }
 }

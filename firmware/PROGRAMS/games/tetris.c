@@ -187,6 +187,10 @@ void tetris_init(GameMode mode) {
   pending_drop = 0;
 }
 
+uint32_t tetris_get_score(void) {
+  return tetris.puntaje;
+}
+
 int tetris_input(int key) {
   /* A rotates, B opens pause. UP hard-drops, DOWN soft-drops,
    * and LEFT/RIGHT move. */
@@ -249,10 +253,9 @@ void tetris_pause(void) {
 
 void tetris_game_over(void) {
   tetris_render();
-  fill_rect(LAYER_SPRITE, 7, 22, 50, 20, COLOR_RED);
-  fill_rect(LAYER_SPRITE, 9, 24, 46, 16, COLOR_BLACK);
-  draw_number(16, 28, tetris.puntaje > 99999 ? 99999 : tetris.puntaje, 5);
-  draw_number(25, 35, 0, 1);
+  fill_rect(LAYER_SPRITE, 7, 14, 50, 20, COLOR_RED);
+  fill_rect(LAYER_SPRITE, 9, 16, 46, 16, COLOR_BLACK);
+  draw_number(22, 22, tetris.puntaje > 99999 ? 99999 : tetris.puntaje, 5);
 }
 
 void tetris_mode_menu(void) {

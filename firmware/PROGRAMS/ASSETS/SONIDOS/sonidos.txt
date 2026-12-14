@@ -1,0 +1,24 @@
+# Sonidos de la consola KUBIX (Equipo I, audio I2S).
+# Los *_8bit_mono.wav vienen de KUBIX2026/I2S (carpeta I2S_Sonidos_8bits/).
+# Los de tonos/ los genera firmware/TOOLS/sfx_tonos.py (ondas cuadradas y ruido);
+# no se versionan: make sonidos los vuelve a crear.
+# Regenerar sonidos.c y sonidos.h:  cd firmware/PROGRAMS && make sonidos
+#
+# nombre        archivo                           inicio  fin    pico
+beep            tonos/beep.wav                    -       -      0.80
+menu_mover      tonos/menu_mover.wav              -       -      0.60
+menu_ok         tonos/menu_ok.wav                 -       -      0.70
+menu_atras      tonos/menu_atras.wav              -       -      0.70
+pausa           tonos/pausa.wav                   -       -      0.70
+inicio          Intro_1_8bit_mono.wav             -       -      0.85
+game_over       Choque_3_8bit_mono.wav            -       -      0.85
+snake_muere     snake_8bit_mono.wav               0.05    -      0.85
+space_muere     space_8bit_mono.wav               -       0.55   0.85
+comer           tonos/comer.wav                   -       -      0.70
+rebote          PONG_8bit_mono.wav                0       0.16   0.85
+punto           tonos/punto.wav                   -       -      0.70
+tetris_rotar    tonos/tetris_rotar.wav            -       -      0.50
+tetris_fijar    HeavySoftLanding1_8bit_mono.wav   0       0.12   0.80
+tetris_linea    tonos/tetris_linea.wav            -       -      0.70
+tetris_cuatro   tonos/tetris_cuatro.wav           -       -      0.75
+explosion       tonos/explosion.wav               -       -      0.80

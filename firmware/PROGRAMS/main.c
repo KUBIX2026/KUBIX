@@ -12,6 +12,7 @@
 #include "games/spaceInvaders.h"
 #include "include/hub75.h"
 #include "include/text.h"
+#include "ps2_mouse.h"
 #include <stdint.h>
 
 /* Audio I2S (Equipo I): driver, sonidos y efectos. efectos.c va despues de
@@ -316,6 +317,18 @@ static void enqueue_held(uint8_t cur) {
 
 void __attribute__((interrupt)) isr(void) {
   static uint8_t prev = 0;
+  static uint8_t prev_mouse = 0;
+
+  if (ps2_mouse_interrupt_pending()) {
+    // Leer DATA reconoce la interrupción. Solo los clics se filtran por flanco.
+    uint8_t mouse = ps2_mouse_read_event();
+    enqueue_rising(mouse & (PS2_MOUSE_LEFT_CLICK | PS2_MOUSE_RIGHT_CLICK),
+                   &prev_mouse);
+    enqueue_held(mouse);
+    if (mouse & PS2_MOUSE_WHEEL_POS)
+      key_push(BTN_START);
+  }
+
   uint8_t p = (uint8_t)(IO_IN(IO_BUTTONS) & 0xFF);
 
   enqueue_rising(p, &prev);
@@ -664,6 +677,7 @@ void render(void) {
 }
 
 int main(void) {
+  ps2_mouse_init();
   asm volatile("csrw mtvec, %0" ::"r"(isr));
   asm volatile("csrsi mstatus, 8");
   sonido_iniciar();

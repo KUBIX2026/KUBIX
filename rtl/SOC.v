@@ -287,7 +287,7 @@ module SOC #(
   wire [14:0] ram_word_address = mem_addr[16:2];
 
   bram #(
-      .ADDR_WIDTH(11),
+      .ADDR_WIDTH(11)
   ) RAM (
       .clk  (clk),
       .wen  ({4{cs[0]}} & mem_wmask),

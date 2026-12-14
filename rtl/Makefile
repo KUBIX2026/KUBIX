@@ -22,6 +22,9 @@ TCL_SCRIPT = auto_generated.tcl
 BUILD_DIR           ?= build
 SIM_QUARK_BUILD_DIR ?= $(BUILD_DIR)/sim_quark
 GTKWAVE             ?= gtkwave
+GUI ?= $(if $(or $(DISPLAY),$(WAYLAND_DISPLAY)),1,0)
+open_wave = $(if $(filter 1,$(GUI)),$(GTKWAVE) "$(1)" "$(2)",echo "Traza guardada en $(1)")
+FST_FLAGS = --trace-fst $(if $(wildcard $(CONDA_PREFIX)/include/lz4.h),-CFLAGS "-idirafter $(CONDA_PREFIX)/include" -LDFLAGS "-L$(CONDA_PREFIX)/lib")
 
 # ---- Librerías de simulación -----------------------------------------------
 ECP5_SIM_CELLS  = $(shell yosys-config --datdir/ecp5/cells_sim.v)
@@ -98,51 +101,26 @@ SIM_DUT_OBJS = $(filter-out cores/spram/ice40up5k_spram.v,$(COMM_OBJS))
 .PHONY: sim_quark sim_irq sim_quark_flash sim_audio sim_verilator sim_post_syn_quark sim_post_syn_quark_efx svg svg_flash configure led_panel_assets clean
 
 # ---- Simulación -------------------------------------------------------------
-sim_quark:
-	mkdir -p "$(SIM_QUARK_BUILD_DIR)"
-	iverilog -g2012 -DBENCH -s bench -o "$(SIM_QUARK_BUILD_DIR)/sim_quark" bench_quark.v $(SIM_DUT_OBJS)
-	vvp "$(SIM_QUARK_BUILD_DIR)/sim_quark" +VCD=$(SIM_QUARK_BUILD_DIR)/bench.vcd
-	$(GTKWAVE) "$(SIM_QUARK_BUILD_DIR)/bench.vcd"
+include sim_mouse/sim.mk
 
-sim_irq:
-	rm -f a.out *.vcd
-	iverilog -DBENCH  bench_quark_irq.v $(OBJS)
-	vvp a.out
-	gtkwave bench.vcd
-
-sim_quark_flash:
-	rm -f a.out *.vcd
-	iverilog -g2012 -DBENCH -DSIM -DPASSTHROUGH_PLL -DBOARD_FREQ=27 -DCPU_FREQ=27 -o bench_quark_flash.out bench_quark_flash.v $(SIM_DUT_OBJS) $(SIM_OBJS)
-	vvp bench_quark_flash.out
-	gtkwave bench.vcd
+include sim_system/sim.mk
+sim_irq: sim_mouse
 
 # Audio I2S (Equipo I): SoC + flash + firmware/PROGRAMS/audio_test.c.
 # Comprueba lecturas y escrituras de perip_i2s, el costo de audio_servicio(),
 # la deteccion de huecos y que SONIDO_beep sale completo por los pines I2S.
 SIM_AUDIO_BUILD_DIR ?= $(BUILD_DIR)/sim_audio
-sim_audio: $(MOUSE_GENERATED_RTL)
-	$(MAKE) -C ../firmware/PROGRAMS audio_test.simProg BOARD=testbench DEVICES=-DSIMULACION
-	mkdir -p "$(SIM_AUDIO_BUILD_DIR)"
-	cp ../firmware/flash.hex "$(SIM_AUDIO_BUILD_DIR)/flash.hex"
-	iverilog -g2012 -s bench_audio -o "$(SIM_AUDIO_BUILD_DIR)/sim_audio" bench_audio.v bench_quark_flash.v $(SIM_DUT_OBJS)
-	cd "$(SIM_AUDIO_BUILD_DIR)" && vvp -n sim_audio | tee sim_audio.log
+$(SIM_AUDIO_BUILD_DIR)/obj/Vbench_audio: bench_audio.v $(SYS)/flash.sv $(SIM_DUT_OBJS) Makefile
+	mkdir -p $(@D)
+	"$(SYS_VERILATOR)" $(subst system_tb,bench_audio,$(SYS_FLAGS)) --Mdir $(@D) bench_audio.v $(SYS)/flash.sv $(SIM_DUT_OBJS) > $(@D)/../compile.log 2>&1 || { tail -30 $(@D)/../compile.log; exit 1; }
+
+sim_audio: $(SIM_AUDIO_BUILD_DIR)/obj/Vbench_audio $(SYS_WAIT)
+	bash sim_system/firmware.sh "$(SIM_AUDIO_BUILD_DIR)" audio
+	mkdir -p "$(SIM_AUDIO_BUILD_DIR)/cores/hub75"
+	cp $(SYS_WAIT) "$(SIM_AUDIO_BUILD_DIR)/cores/hub75/waitin.hex"
+	cd "$(SIM_AUDIO_BUILD_DIR)" && bash -o pipefail -c './obj/Vbench_audio 2>&1 | tee sim_audio.log'
 	python3 check_audio.py "$(SIM_AUDIO_BUILD_DIR)" ../firmware/PROGRAMS/include/i2s/sonidos.c
-
-sim_verilator:
-	verilator -CFLAGS '-I../libfemtorv32/ -DSTANDALONE_FEMTOELF' -DBENCH -DBOARD_FREQ=10 -DCPU_FREQ=10 -DPASSTHROUGH_PLL -Wno-fatal \
-	--top-module SOC -cc -exe sim_main.cpp libfemtorv32/femto_elf.c SOC.v
-	cd obj_dir; make -f VSOC.mk
-	obj_dir/VSOC
-
-## ---------------------
-## post-synth simulation
-## ---------------------
-sim_post_syn_quark: $(OBJS)
-	rm -f *vpp
-	yosys -v3 -l synth.log -p ' synth_ecp5 -top $(TOP) -json $(TOP).json; write_verilog -attr2comment $(TOP)_synth.v' ${OBJS}
-	iverilog -g2012 -DSYNTH -o $@_PS.vpp -s bench  bench_quark.v $(TOP)_synth.v $(ECP5_SIM_CELLS)
-	vvp $@_PS.vpp
-	gtkwave bench.vcd &
+	$(call open_wave,$(SIM_AUDIO_BUILD_DIR)/audio.fst,sim_system/audio.gtkw)
 
 sim_post_syn_quark_efx: $(OBJS)
 	rm -f *vpp *.vcd

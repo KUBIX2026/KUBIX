@@ -1,0 +1,30 @@
+[treeopen] test.
+[treeopen] test.cores.
+@28
+test.resetn
+test.init
+test.ps2_clk
+test.ps2_data
+@22
+test.cmd[7:0]
+test.packets[31:0]
+test.buttons[7:0]
+@28
+test.irq
+test.selected
+@22
+test.offset[4:0]
+test.peripheral[31:0]
+test.cpu_value[31:0]
+@28
+test.tx
+@22
+test.serial[7:0]
+test.observation[31:0]
+@24
+test.accepted[31:0]
+test.data_reads[31:0]
+test.panel[31:0]
+@24
+test.queued[31:0]
+test.last_key[7:0]

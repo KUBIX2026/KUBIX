@@ -125,6 +125,7 @@ typedef struct {
 } CoopPiece;
 
 static uint8_t coop_board[TETRIS_MULTI_ROWS][TETRIS_MULTI_COLUMNS];
+static EstadoTetris tetris_p2; /* lo lee efectos.c */
 static EstadoTetris coop_random;
 static CoopPiece coop_p1;
 static CoopPiece coop_p2;
@@ -368,17 +369,33 @@ static void coop_drop(CoopPiece *piece, const CoopPiece *other) {
   coop_lock(piece);
 }
 
+/* Pulsaciones nuevas de cada jugador: se anotan en la interrupcion para que
+ * un toque corto no se pierda mientras se dibuja. */
+static volatile uint8_t coop_pulsado[2];
+static uint32_t coop_repetir[2];
+
 static void coop_update_piece(CoopPiece *piece, const CoopPiece *other,
                               uint8_t buttons, int spawn_x) {
   if (piece->finished)
     return;
-  if ((buttons & COOP_BUTTON_LEFT) && !(buttons & COOP_BUTTON_RIGHT))
+  /* Una pulsacion mueve o gira una vez; dejar una direccion repite. */
+  int j = piece == &coop_p2;
+  uint8_t nuevos = coop_pulsado[j];
+  coop_pulsado[j] = 0;
+  uint32_t ahora = (uint32_t)milliseconds();
+  if (nuevos & (COOP_BUTTON_LEFT | COOP_BUTTON_RIGHT))
+    coop_repetir[j] = ahora + 300;
+  else if ((int32_t)(ahora - coop_repetir[j]) >= 0) {
+    nuevos |= buttons & (COOP_BUTTON_LEFT | COOP_BUTTON_RIGHT);
+    coop_repetir[j] = ahora + 150;
+  }
+  if ((nuevos & COOP_BUTTON_LEFT) && !(nuevos & COOP_BUTTON_RIGHT))
     coop_try_horizontal(piece, -1, other);
-  else if ((buttons & COOP_BUTTON_RIGHT) && !(buttons & COOP_BUTTON_LEFT))
+  else if ((nuevos & COOP_BUTTON_RIGHT) && !(nuevos & COOP_BUTTON_LEFT))
     coop_try_horizontal(piece, 1, other);
-  if (buttons & COOP_BUTTON_A)
+  if (nuevos & COOP_BUTTON_A)
     coop_rotate(piece, 1, other);
-  if (buttons & (COOP_BUTTON_UP | COOP_BUTTON_START)) {
+  if (nuevos & (COOP_BUTTON_UP | COOP_BUTTON_START)) {
     coop_drop(piece, other);
     return;
   }
@@ -401,6 +418,8 @@ static void coop_init(void) {
   coop_next_p2 = tetris_robar_pieza(&coop_random);
   if (coop_next_p2 == coop_next_p1)
     coop_next_p2 = tetris_robar_pieza(&coop_random);
+  coop_pulsado[0] = coop_pulsado[1] = 0;
+  tetris.eventos = 0; /* que no suenen eventos viejos */
   coop_score = 0;
   coop_lines = 0;
   coop_game_over = 0;
@@ -489,11 +508,16 @@ static void draw_shared_game(void) {
 }
 
 void tetris_set_controller_state(uint8_t nes_buttons, uint8_t ps2_buttons) {
+  coop_pulsado[0] |= nes_buttons & (uint8_t)~nes_controller_state;
+  coop_pulsado[1] |= ps2_buttons & (uint8_t)~ps2_controller_state;
   nes_controller_state = nes_buttons;
   ps2_controller_state = ps2_buttons;
 }
 
+static void huella_reiniciar(void);
+
 void tetris_init(GameMode mode) {
+  huella_reiniciar();
   tetris_mode = mode;
   if (tetris_mode == SINGLE)
     tetris_inicializar(&tetris, (uint32_t)milliseconds());
@@ -551,7 +575,50 @@ int tetris_tick(void) {
   return tetris.juego_terminado ? GAME_REQ_OVER : GAME_DIRTY;
 }
 
+static uint32_t huella_vista;
+static uint8_t repintar = 1;
+
+static void huella_reiniciar(void) { repintar = 1; }
+
+static uint32_t mezclar(uint32_t h, uint32_t v) { return (h << 5) + h + v; }
+
+static uint32_t huella(void) {
+  uint32_t h = 5381;
+  if (tetris_mode != SINGLE) {
+    const CoopPiece *p[2] = {&coop_p1, &coop_p2};
+    for (int i = 0; i < 2; i++) {
+      h = mezclar(h, p[i]->type);
+      h = mezclar(h, p[i]->rot);
+      h = mezclar(h, p[i]->x);
+      h = mezclar(h, p[i]->y);
+      h = mezclar(h, p[i]->finished);
+    }
+    h = mezclar(h, coop_next_p1);
+    h = mezclar(h, coop_next_p2);
+    h = mezclar(h, coop_score);
+    h = mezclar(h, coop_lines);
+    for (int row = 0; row < TETRIS_MULTI_ROWS; row++)
+      for (int col = 0; col < TETRIS_MULTI_COLUMNS; col++)
+        h = mezclar(h, coop_board[row][col]);
+    return h;
+  }
+  h = mezclar(h, tetris.tipo);
+  h = mezclar(h, tetris.rot);
+  h = mezclar(h, tetris.px);
+  h = mezclar(h, tetris.py);
+  h = mezclar(h, tetris.siguiente);
+  h = mezclar(h, tetris.piezas);
+  h = mezclar(h, tetris.puntaje);
+  h = mezclar(h, tetris.lineas);
+  return h;
+}
+
 void tetris_render(void) {
+  uint32_t h = huella();
+  if (!repintar && h == huella_vista)
+    return;
+  repintar = 0;
+  huella_vista = h;
   if (tetris_mode != SINGLE) {
     draw_shared_game();
     return;
@@ -565,19 +632,23 @@ void tetris_render(void) {
 }
 
 void tetris_pause(void) {
+  repintar = 1;
   cleanLayer(LAYER_BG);
   cleanLayer(LAYER_SPRITE);
   draw_background(pongPause);
 }
 
 void tetris_game_over(void) {
+  repintar = 1;
   tetris_render();
+  repintar = 1; /* lo que venga despues repinta el tablero limpio */
   fill_rect(LAYER_SPRITE, 7, 14, 50, 20, COLOR_RED);
   fill_rect(LAYER_SPRITE, 9, 16, 46, 16, COLOR_BLACK);
   draw_number(22, 22, tetris_get_score() > 99999 ? 99999 : tetris_get_score(), 5);
 }
 
 void tetris_mode_menu(void) {
+  repintar = 1;
   cleanLayer(LAYER_BG);
   cleanLayer(LAYER_SPRITE);
   draw_background(MenuTetris);

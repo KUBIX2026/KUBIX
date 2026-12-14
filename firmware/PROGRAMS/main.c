@@ -279,6 +279,11 @@ uint8_t dirty = 1;
 static volatile uint8_t key_queue[QSIZE];
 static volatile uint8_t q_head = 0;
 static volatile uint8_t q_tail = 0;
+<<<<<<< HEAD
+=======
+static volatile uint8_t main_nes_controller_state = 0;
+static volatile uint8_t main_ps2_controller_state = 0;
+>>>>>>> work
 
 static const uint8_t bit_to_key[BTN_COUNT] = {
     BTN_A, BTN_B, 0, BTN_START, BTN_UP, BTN_DOWN, BTN_LEFT, BTN_RIGHT};
@@ -319,6 +324,7 @@ void __attribute__((interrupt)) isr(void) {
   static uint8_t prev = 0;
   static uint8_t prev_mouse = 0;
 
+<<<<<<< HEAD
   if (ps2_mouse_interrupt_pending()) {
     // Leer DATA reconoce la interrupción. Solo los clics se filtran por flanco.
     uint8_t mouse = ps2_mouse_read_event();
@@ -332,6 +338,17 @@ void __attribute__((interrupt)) isr(void) {
   uint8_t p = (uint8_t)(IO_IN(IO_BUTTONS) & 0xFF);
 
   enqueue_rising(p, &prev);
+=======
+  uint8_t nes = (uint8_t)(*(volatile uint32_t *)NES_DATA & 0xFF);
+  if (nes != prev_nes)
+    main_nes_controller_state = nes;
+  enqueue_rising(nes, &prev_nes);
+
+  uint8_t ps2 = (uint8_t)(*(volatile uint32_t *)PS2_DATA & 0xFF);
+  if (ps2 != prev_ps2)
+    main_ps2_controller_state = ps2;
+  enqueue_held(ps2, &prev_ps2);
+>>>>>>> work
 }
 
 static int key_pop(void) {
@@ -589,6 +606,14 @@ static void handle_time(void) {
     return;
   next_ms = now + (gameIndex == TETRIS ? TETRIS_TICK_MS : GAME_TICK_MS);
 
+<<<<<<< HEAD
+=======
+  if (gameIndex == PONG && selectedMode != SINGLE) {
+    pong_set_controller_state(main_nes_controller_state,
+                              main_ps2_controller_state);
+  }
+
+>>>>>>> work
   dirty = 1;
   int status = games[gameIndex].tick();
   efecto_tras_tick(gameIndex);
@@ -685,6 +710,10 @@ int main(void) {
   if (!scores_ready)
     score_load();
   clearLayers();
+<<<<<<< HEAD
+=======
+  test_max7219();
+>>>>>>> work
   render();
 
   static uint32_t next_dbg = 0;

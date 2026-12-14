@@ -86,9 +86,9 @@ uint8_t tetris_frames_por_fila(uint8_t nivel) {
 int tetris_colision(const EstadoTetris *e, uint8_t tipo, uint8_t rot, int px,
                     int py) {
   const int8_t *f = tetris_forma(tipo, rot);
-  for (int i = 0; i < 4; i++) {
-    int x = px + f[2 * i];
-    int y = py + f[2 * i + 1];
+  for (int i = 0; i < 4; i++, f += 2) {
+    int x = px + f[0];
+    int y = py + f[1];
     if (x < 0 || x >= e->columnas || y < 0 || y >= TETRIS_FILAS_TOTAL)
       return 1;
     if (e->tablero[y][x])
@@ -221,9 +221,9 @@ static void puntuar_lineas(EstadoTetris *e, int n) {
 static void fijar(EstadoTetris *e) {
   const int8_t *f = tetris_forma(e->tipo, e->rot);
   int todas_ocultas = 1;
-  for (int i = 0; i < 4; i++) {
-    int x = e->px + f[2 * i];
-    int y = e->py + f[2 * i + 1];
+  for (int i = 0; i < 4; i++, f += 2) {
+    int x = e->px + f[0];
+    int y = e->py + f[1];
     e->tablero[y][x] = (uint8_t)(e->tipo + 1);
     if (y >= TETRIS_FILAS_OCULTAS)
       todas_ocultas = 0;
@@ -262,9 +262,9 @@ static int rotar(EstadoTetris *e, int sentido) {
     return 0; /* el cuadrado no cambia al rotar */
   uint8_t nueva = (uint8_t)((e->rot + sentido) & 3);
   const int8_t *kicks = tetris_kicks(e->tipo, e->rot, nueva);
-  for (int k = 0; k < 5; k++) {
-    int px = e->px + kicks[2 * k];
-    int py = e->py + kicks[2 * k + 1];
+  for (int k = 0; k < 5; k++, kicks += 2) {
+    int px = e->px + kicks[0];
+    int py = e->py + kicks[1];
     if (!tetris_colision(e, e->tipo, nueva, px, py)) {
       e->rot = nueva;
       e->px = (int8_t)px;

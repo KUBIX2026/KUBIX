@@ -249,6 +249,7 @@ static void prepare_game_score(void) {
 }
 
 #define GAMES_COUNT 6
+#define MENU_GAME_COUNT 4
 #define BTN_COUNT 8
 #define QSIZE 16
 #define GAME_TICK_MS 20
@@ -270,8 +271,24 @@ static const GameOps games[GAMES_COUNT] = {
               pong_pause, pong_game_over},
 };
 
-int8_t gameIndex = 0;
+int8_t gameIndex = TETRIS;
 int8_t modeIndex = 0;
+
+static const int8_t menu_games[MENU_GAME_COUNT] = {
+    TETRIS, SNAKE, SPACE_INVADERS, PONG};
+
+static int menu_game_position(int game) {
+  for (int i = 0; i < MENU_GAME_COUNT; i++)
+    if (menu_games[i] == game)
+      return i;
+  return -1;
+}
+
+static int menu_next_game(int game, int direction) {
+  int position = menu_game_position(game);
+  position = (position + direction + MENU_GAME_COUNT) % MENU_GAME_COUNT;
+  return menu_games[position];
+}
 GameMode selectedMode = SINGLE;
 uint8_t dirty = 1;
 
@@ -316,9 +333,12 @@ static void enqueue_held(uint8_t cur) {
 
 void __attribute__((interrupt)) isr(void) {
   static uint8_t prev = 0;
-  uint8_t p = (uint8_t)(IO_IN(IO_BUTTONS) & 0xFF);
+  uint8_t nes_buttons = (uint8_t)(IO_IN(NES_DATA) & 0xFF);
+  uint8_t ps2_buttons = (uint8_t)(IO_IN(PS2_DATA) & 0xFF);
 
-  enqueue_rising(p, &prev);
+  pong_set_controller_state(nes_buttons, ps2_buttons);
+  tetris_set_controller_state(nes_buttons, ps2_buttons);
+  enqueue_rising(nes_buttons, &prev);
 }
 
 static int key_pop(void) {
@@ -339,7 +359,11 @@ static void poll_held(void) {
   if (now < next_repeat_ms)
     return;
   next_repeat_ms = now + 40;
-  enqueue_held((uint8_t)(IO_IN(IO_BUTTONS) & 0xFF));
+  uint8_t nes_buttons = (uint8_t)(IO_IN(NES_DATA) & 0xFF);
+  uint8_t ps2_buttons = (uint8_t)(IO_IN(PS2_DATA) & 0xFF);
+  pong_set_controller_state(nes_buttons, ps2_buttons);
+  tetris_set_controller_state(nes_buttons, ps2_buttons);
+  enqueue_held(nes_buttons);
 }
 
 static const uint16_t *menu_asset_for(int index) {
@@ -348,6 +372,26 @@ static const uint16_t *menu_asset_for(int index) {
   case ROADF: return MenuRoadFighter;
   case PONG: return PongPlaying;
   default: return underCostruction;
+  }
+}
+
+/* Rebuild the lateral strip without Road Fighter and Breakout. */
+static void draw_available_games_menu(int selected_position) {
+  static const uint8_t source_slot[MENU_GAME_COUNT] = {1, 3, 4, 5};
+  const int source_width = 166;
+  const int slot_width = 26;
+  const int slot_step = 28;
+  const int menu_x = 32 - (selected_position * slot_step + slot_width / 2);
+
+  fill_rect(LAYER_BG, 0, 0, 64, 64, COLOR_BLACK);
+  for (int item = 0; item < MENU_GAME_COUNT; item++) {
+    int source_x = source_slot[item] * slot_step;
+    int destination_x = menu_x + item * slot_step;
+    for (int y = 0; y < 26; y++)
+      for (int x = 0; x < slot_width; x++)
+        hub75_draw_pixel(LAYER_BG, (uint8_t)(destination_x + x),
+                         (uint8_t)(20 + y),
+                         LateralMenuGamer166x26[y * source_width + source_x + x]);
   }
 }
 
@@ -401,10 +445,8 @@ void update_index_pos(void) {
   static int8_t old_sel_x = 18;
   static int8_t old_sel_y = 18;
 
-  if (gameIndex < 0)
-    gameIndex = 0;
-  if (gameIndex >= GAMES_COUNT)
-    gameIndex = GAMES_COUNT - 1;
+  if (menu_game_position(gameIndex) < 0)
+    gameIndex = TETRIS;
 
   move_sprite(old_sel_x, old_sel_y, selector_x, selector_y, selector_w,
               selector_h, selector28x28);
@@ -424,12 +466,12 @@ static void handle_key(int key) {
   case GAMES_MENU:
     switch (key) {
     case BTN_RIGHT:
-      gameIndex = (gameIndex + 1) % GAMES_COUNT;
+      gameIndex = menu_next_game(gameIndex, 1);
       cleanLayer(LAYER_BG);
       dirty = 1;
       break;
     case BTN_LEFT:
-      gameIndex = (gameIndex + GAMES_COUNT - 1) % GAMES_COUNT;
+      gameIndex = menu_next_game(gameIndex, -1);
       cleanLayer(LAYER_BG);
       dirty = 1;
       break;
@@ -577,6 +619,10 @@ static void handle_time(void) {
   next_ms = now + (gameIndex == TETRIS ? TETRIS_TICK_MS : GAME_TICK_MS);
 
   dirty = 1;
+  uint8_t nes_buttons = (uint8_t)(IO_IN(NES_DATA) & 0xFF);
+  uint8_t ps2_buttons = (uint8_t)(IO_IN(PS2_DATA) & 0xFF);
+  pong_set_controller_state(nes_buttons, ps2_buttons);
+  tetris_set_controller_state(nes_buttons, ps2_buttons);
   int status = games[gameIndex].tick();
   efecto_tras_tick(gameIndex);
   apply_game_status(status);
@@ -592,12 +638,7 @@ void render(void) {
     break;
 
   case GAMES_MENU: {
-    int item_w = 26;
-    int step_x = 28;
-    int item_center_x = gameIndex * step_x + item_w / 2;
-    int menu_x = 32 - item_center_x;
-
-    draw_asset(LAYER_BG, menu_x, 20, 166, 26, LateralMenuGamer166x26);
+    draw_available_games_menu(menu_game_position(gameIndex));
     update_index_pos();
     break;
   }

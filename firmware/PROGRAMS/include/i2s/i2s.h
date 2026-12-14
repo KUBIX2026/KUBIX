@@ -1,25 +1,26 @@
 /* ============================================================================
  * i2s.h: registros y funciones de bajo nivel de perip_i2s (KUBIX, Equipo I)
  * ----------------------------------------------------------------------------
- * Mapa de registros (README, seccion 3.3). Solo accesos de 32 bits.
- *   0x0046_0000 CONTROL R/W  [0] EN  [1] FLUSH  [2] CLR_ERR
- *   0x0046_0004 STATUS  R    [10:0] LEVEL [16] EMPTY [17] FULL [18] UNDERFLOW
- *                            [19] OVERFLOW [20] RUN
- *   0x0046_0008 DATA    W    [7:0] muestra u8 (WAV de 8 bits, silencio 0x80)
- *   0x0046_000C CLKDIV  R/W  [15:0] DIV
+ * La base y los offsets viven en HardwareConfig_bits.h (I2S_BASE = 0x0046_0000,
+ * cs[6] en rtl/SOC.v). Solo accesos de 32 bits.
+ *   +0x0 CONTROL R/W  [0] EN  [1] FLUSH (pulso)  [2] CLR_ERR (pulso)
+ *   +0x4 STATUS  R    [10:0] LEVEL [16] EMPTY [17] FULL [18] UNDERFLOW
+ *                     [19] OVERFLOW [20] RUN
+ *   +0x8 DATA    W    [7:0] muestra u8 (WAV de 8 bits, silencio 0x80)
+ *   +0xC CLKDIV  R/W  [15:0] DIV, Fs = FCIA_FPGA / (32 * DIV); DIV >= 4
+ * Con la FIFO vacia el periferico transmite silencio (0) y marca UNDERFLOW.
  * ========================================================================== */
 #ifndef I2S_H
 #define I2S_H
 
 #include <stdint.h>
+#include "HardwareConfig_bits.h"
 
-#ifndef I2S_BASE
-#define I2S_BASE          0x00460000u
-#endif
-#define I2S_CONTROL       (*(volatile uint32_t *)(I2S_BASE + 0x0u))
-#define I2S_STATUS        (*(volatile uint32_t *)(I2S_BASE + 0x4u))
-#define I2S_DATA          (*(volatile uint32_t *)(I2S_BASE + 0x8u))
-#define I2S_CLKDIV        (*(volatile uint32_t *)(I2S_BASE + 0xCu))
+#define I2S_REG(offset)   (*(volatile uint32_t *)((uint32_t)(I2S_BASE) + (uint32_t)(offset)))
+#define I2S_CONTROL       I2S_REG(I2S_CONTROL_OFFSET)
+#define I2S_STATUS        I2S_REG(I2S_STATUS_OFFSET)
+#define I2S_DATA          I2S_REG(I2S_DATA_OFFSET)
+#define I2S_CLKDIV        I2S_REG(I2S_CLKDIV_OFFSET)
 
 /* CONTROL */
 #define I2S_CTRL_EN       (1u << 0)
@@ -34,16 +35,16 @@
 #define I2S_ST_OVERFLOW   (1u << 19)
 #define I2S_ST_RUN        (1u << 20)
 
-/* Parametros del periferico (README, seccion 4) */
+/* Parametros del periferico (rtl/SOC.v: FCIA_FPGA = UART_CLK_FREQ) */
 #ifndef FCIA_FPGA
 #define FCIA_FPGA         27000000u              /* Tang Nano 9K */
 #endif
 #define FS_AUDIO          44100u
 #define PROF_FIFO         1024u
 #define DIV_MIN           4u
-/* DIV_AUDIO = round(FCIA_FPGA / (32*FS_AUDIO)) = 9 con 12 MHz */
+/* DIV_AUDIO = round(FCIA_FPGA / (32*FS_AUDIO)) = 19 con 27 MHz (9 con 12 MHz) */
 #define DIV_AUDIO         ((FCIA_FPGA + 16u * FS_AUDIO) / (32u * FS_AUDIO))
-/* Muestras por segundo reales, redondeadas: 41 667 con 12 MHz */
+/* Muestras por segundo reales, redondeadas: 44 408 con 27 MHz (41 667 con 12 MHz) */
 #define FS_REAL           ((FCIA_FPGA + 16u * DIV_AUDIO) / (32u * DIV_AUDIO))
 
 /* Nivel de la FIFO */

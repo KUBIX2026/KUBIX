@@ -26,3 +26,5 @@ firmware/firmware.txt
 firmware/TOOLCHAIN/
 FIRMWARE/config.mk
 *obj_dir*/
+# Efectos generados por firmware/TOOLS/sfx_tonos.py (make sonidos los recrea)
+firmware/PROGRAMS/ASSETS/SONIDOS/tonos/

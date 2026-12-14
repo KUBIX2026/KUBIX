@@ -1,4 +1,6 @@
 #include "snake.h"
+#include "../include/M5STACK.h"
+#include "../include/max7219.h"
 
 #define SNAKE_TICK_MS 20 /* GAME_TICK_MS de main.c */
 #define SNAKE_CELL 2
@@ -169,6 +171,8 @@ static int snake_step(void) {
 
   if (ate) {
     snake_score++;
+    pantallas_evento(PANT_CARITA);
+    kubix_led_snake_apple((unsigned)snake_length, (unsigned)snake_score);
     snake_score_changed = 1;
     if (snake_step_ms > SNAKE_STEP_MIN_MS + SNAKE_STEP_FASTER_MS)
       snake_step_ms -= SNAKE_STEP_FASTER_MS;
@@ -259,6 +263,9 @@ static int multi_step_player(int player, SnakeCell next) {
   multi_length[player] = new_length;
   if (ate) {
     multi_score[player]++;
+    pantallas_evento(PANT_CARITA);
+    kubix_led_snake_apple((unsigned)multi_length[player],
+                          (unsigned)(multi_score[0] + multi_score[1]));
     multi_place_apple();
   }
   return 0;
@@ -367,6 +374,7 @@ void snake_set_controller_state(uint8_t nes_buttons, uint8_t ps2_buttons) {
 
 void snake_init(GameMode mode) {
   snake_mode = mode;
+  pantallas_evento(PANT_APAGAR);
   snake_nes_buttons = 0;
   snake_ps2_buttons = 0;
   if (snake_mode != SINGLE) {
@@ -445,8 +453,11 @@ int snake_tick(void) {
     if (multi_elapsed_ms < multi_step_ms)
       return GAME_OK;
     multi_elapsed_ms -= multi_step_ms;
-    if (multi_tick())
+    if (multi_tick()) {
+      pantallas_evento(PANT_CARA_MUERTA);
+      kubix_led_game_over();
       return GAME_REQ_OVER;
+    }
     return GAME_DIRTY;
   }
 
@@ -458,6 +469,8 @@ int snake_tick(void) {
   if (snake_step()) {
     if (snake_score > snake_best)
       snake_best = snake_score;
+    pantallas_evento(PANT_CARA_MUERTA);
+    kubix_led_game_over();
     return GAME_REQ_OVER;
   }
   return GAME_DIRTY;

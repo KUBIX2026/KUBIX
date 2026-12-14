@@ -129,6 +129,8 @@ static const uint16_t *menu_asset_for(int index) {
 static void enter_screen(enum SCREEN next) {
   clearLayers();
   screen = next;
+  if (next != GAME)
+    kubix_led_menu();
   bg_menu = 0;
   dirty = 1;
 
@@ -382,6 +384,7 @@ int main(void) {
 
   clearLayers();
   test_max7219();
+  kubix_led_init();
   render();
   // pantallas_evento(PANT_COPA);
 
@@ -393,5 +396,6 @@ int main(void) {
     handle_time();
     render();
     pantallas_tick();
+    kubix_led_service();
   }
 }

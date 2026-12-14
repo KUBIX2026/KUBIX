@@ -1,4 +1,6 @@
 #include "spaceInvaders.h"
+#include "../include/M5STACK.h"
+#include "../include/max7219.h"
 
 /* el fondo y las barreras van en LAYER_BG; lo que se mueve, en
  * LAYER_SPRITE. En cada paso se borra solo lo que cambio y se vuelve a pintar
@@ -176,6 +178,8 @@ static void si_add_explosion(int x, int y, int points) {
 
 static void si_add_score(int points) {
   si_score += points;
+  pantallas_evento(PANT_EXPLOSION);
+  kubix_led_space_enemy((unsigned)si_lives, (unsigned)si_wave);
   if (si_score > SI_MAX_SCORE)
     si_score = SI_MAX_SCORE;
   si_hud_changed = 1;
@@ -200,7 +204,7 @@ static void si_start_wave(void) {
     si_shield_dirty[s] = 1;
   }
   si_ship_x = SI_SHIP_START_X;
-  si_shot.active = 0;
+  kubix_led_space_wave((unsigned)si_lives, (unsigned)si_wave);
   for (int i = 0; i < SI_ALIEN_SHOTS; i++)
     si_alien_shots[i].active = 0;
   for (int i = 0; i < SI_EXPLOSIONS; i++)
@@ -414,6 +418,8 @@ static void si_update_alien_fire(void) {
 
 static void si_kill_ship(void) {
   si_lives--;
+  kubix_led_space_life_lost((unsigned)si_lives, (unsigned)si_wave);
+  pantallas_evento(si_lives ? PANT_EXPLOSION : PANT_CALAVERA);
   si_shot.active = 0;
   for (int i = 0; i < SI_ALIEN_SHOTS; i++)
     si_alien_shots[i].active = 0;
@@ -730,6 +736,7 @@ uint32_t si_get_score(void) {
 
 void si_init(GameMode mode) {
   (void)mode; /* todos los modos se juegan como 1 PLAYER por ahora */
+  pantallas_evento(PANT_APAGAR);
   si_wave = 1;
   si_lives = SI_START_LIVES;
   si_score = 0;
@@ -762,13 +769,17 @@ int si_input(int key) {
 }
 
 int si_tick(void) {
+  kubix_led_space_update((unsigned)si_lives, (unsigned)si_wave);
   si_elapsed_ms += SI_TICK_MS;
   while (si_elapsed_ms >= SI_STEP_MS) {
     si_elapsed_ms -= SI_STEP_MS;
     si_changed = 1;
     if (si_phase == SI_ENDING) { /* se ve el final un momento */
-      if (--si_phase_timer == 0)
+      if (--si_phase_timer == 0) {
+        pantallas_evento(PANT_CALAVERA);
+        kubix_led_game_over();
         return GAME_REQ_OVER;
+      }
       continue;
     }
     if (si_step()) {

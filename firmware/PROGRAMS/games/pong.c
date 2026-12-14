@@ -1,4 +1,6 @@
 #include "pong.h"
+#include "../include/M5STACK.h"
+#include "../include/max7219.h"
 
 #define PONG_WIDTH 64
 #define PONG_HEIGHT 64
@@ -88,6 +90,8 @@ static void reset_match(void) {
   old_ball_y = ball_y;
   needs_full_render = 1;
   pending_player_move = 0;
+  pantallas_evento(PANT_APAGAR);
+  kubix_led_pong_start(0, 0);
 }
 
 void pong_init(GameMode mode) {
@@ -172,6 +176,9 @@ static void score_point(int direction) {
     left_score++;
   else
     right_score++;
+
+  pantallas_evento(PANT_GOL);
+  kubix_led_pong_goal((unsigned)left_score, (unsigned)right_score);
 
   /* Every point starts the next rally at the slowest speed. */
   ball_speed = BALL_SPEED_FIRST;
@@ -269,8 +276,12 @@ int pong_tick(void) {
   /* main.c already schedules this callback every GAME_TICK_MS. */
   pong_update();
 
-  if (game_over)
+  if (game_over) {
+    kubix_led_win();
+    pantallas_evento(PANT_COPA);
     return GAME_REQ_OVER;
+  }
+  kubix_led_pong_score((unsigned)left_score, (unsigned)right_score);
   return GAME_DIRTY;
 }
 

@@ -1,4 +1,6 @@
 #include "../include/hub75.h"
+#include "../include/M5STACK.h"
+#include "../include/max7219.h"
 #include "../tetris_assets.h"
 #include "tetris_logic.h"
 #include "tetris_logic.c"
@@ -132,6 +134,7 @@ static uint8_t coop_next_p1;
 static uint8_t coop_next_p2;
 static uint32_t coop_score;
 static uint16_t coop_lines;
+static uint16_t coop_last_lines;
 static uint8_t coop_game_over;
 
 static uint8_t coop_take_distinct(uint8_t *next, uint8_t different_from) {
@@ -403,6 +406,7 @@ static void coop_init(void) {
     coop_next_p2 = tetris_robar_pieza(&coop_random);
   coop_score = 0;
   coop_lines = 0;
+  coop_last_lines = 0;
   coop_game_over = 0;
   coop_p1.finished = 1;
   coop_p2.finished = 1;
@@ -495,6 +499,8 @@ void tetris_set_controller_state(uint8_t nes_buttons, uint8_t ps2_buttons) {
 
 void tetris_init(GameMode mode) {
   tetris_mode = mode;
+  pantallas_evento(PANT_APAGAR);
+  kubix_led_tetris_start(0);
   if (tetris_mode == SINGLE)
     tetris_inicializar(&tetris, (uint32_t)milliseconds());
   else
@@ -532,6 +538,16 @@ int tetris_tick(void) {
     coop_update_piece(&coop_p2, &coop_p1, ps2_controller_state, 12);
     if (coop_p1.finished || coop_p2.finished)
       coop_game_over = 1;
+    if (coop_lines != coop_last_lines) {
+      pantallas_evento(PANT_CARITA);
+      coop_last_lines = coop_lines;
+    }
+    kubix_led_tetris_score(coop_score);
+    kubix_led_tetris_lines(coop_lines);
+    if (coop_game_over) {
+      pantallas_evento(PANT_CALAVERA);
+      kubix_led_game_over();
+    }
     return coop_game_over ? GAME_REQ_OVER : GAME_DIRTY;
   }
 
@@ -548,6 +564,12 @@ int tetris_tick(void) {
   pending_drop = 0;
   pending_rotate = 0;
   tetris_actualizar(&tetris, input);
+  kubix_led_tetris_score(tetris.puntaje);
+  kubix_led_tetris_lines(tetris.lineas);
+  if (tetris.juego_terminado) {
+    pantallas_evento(PANT_CALAVERA);
+    kubix_led_game_over();
+  }
   return tetris.juego_terminado ? GAME_REQ_OVER : GAME_DIRTY;
 }
 

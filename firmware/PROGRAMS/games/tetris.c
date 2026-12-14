@@ -21,7 +21,7 @@ static const uint16_t *const block_assets[TETRIS_PIEZAS] = {
     BloqueI, BloqueO, BloqueT, BloqueS, BloqueZ, BloqueJ, BloqueL};
 
 static const uint8_t digit_font[10][5] = {
-    {7, 5, 5, 5, 7}, {2, 6, 2, 2, 7}, {7, 1, 7, 1, 7},
+    {7, 5, 5, 5, 7}, {2, 6, 2, 2, 7}, {7, 1, 7, 4, 7},
     {7, 1, 7, 1, 7}, {5, 5, 7, 1, 1}, {7, 4, 7, 1, 7},
     {7, 4, 7, 5, 7}, {7, 1, 1, 1, 1}, {7, 5, 7, 5, 7},
     {7, 5, 7, 1, 7}};

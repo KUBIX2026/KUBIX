@@ -1,3 +1,5 @@
+#define KUBIX_MAX7219_IMPLEMENTATION
+#include "include/max7219.h"
 #include "assets.c"
 #include "assets.h"
 #include "menu_assets.h"
@@ -12,7 +14,6 @@
 #include "games/tetris.c"
 #include "include/M5STACK.c"
 #include "include/hub75.h"
-#include "test/test_max7219.h"
 #include "tetris_assets.h"
 #include <stdint.h>
 
@@ -386,13 +387,11 @@ int main(void) {
   asm volatile("csrsi mstatus, 8");
 
   clearLayers();
-  test_max7219();
   kubix_led_init();
   render();
   // pantallas_evento(PANT_COPA);
 
   for (;;) {
-    printf("ksufbaeioubgfaerpigu");
     int key = key_pop();
     if (key)
       handle_key(key);

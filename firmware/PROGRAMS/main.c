@@ -14,6 +14,13 @@
 #include "include/text.h"
 #include <stdint.h>
 
+/* Audio I2S (Equipo I): driver, sonidos y efectos. efectos.c va despues de
+ * los juegos porque lee sus contadores (puntaje, rebotes, eventos). */
+#include "include/i2s/i2s.c"
+#include "include/i2s/hal_sonido.c"
+#include "include/i2s/sonidos.c"
+#include "include/i2s/efectos.c"
+
 #ifdef SCORES_USE_EEPROM
 #include "include/i2_eeprom.h"
 #endif
@@ -354,6 +361,7 @@ static void enter_screen(enum SCREEN next) {
     if (gameIndex >= 0 && gameIndex < GAMES_COUNT && games[gameIndex].init) {
       games[gameIndex].init(selectedMode);
     }
+    efecto_inicio_juego(gameIndex);
     game_inited = 1;
   }
 }
@@ -365,9 +373,11 @@ static void apply_game_status(int status) {
     enter_screen(MODE_SELECTOR);
     break;
   case GAME_REQ_PAUSE:
+    efecto_pausa();
     enter_screen(PAUSE);
     break;
   case GAME_REQ_OVER:
+    efecto_fin_juego(gameIndex);
     if (gameIndex == TETRIS)
       tetris_restart_prompt = 0;
     prepare_game_score();
@@ -403,6 +413,7 @@ void update_index_pos(void) {
 }
 
 static void handle_key(int key) {
+  efecto_tecla(screen, key);
   switch (screen) {
   case WATING:
     if (key == BTN_A) {
@@ -566,7 +577,9 @@ static void handle_time(void) {
   next_ms = now + (gameIndex == TETRIS ? TETRIS_TICK_MS : GAME_TICK_MS);
 
   dirty = 1;
-  apply_game_status(games[gameIndex].tick());
+  int status = games[gameIndex].tick();
+  efecto_tras_tick(gameIndex);
+  apply_game_status(status);
 }
 
 void render(void) {
@@ -653,6 +666,7 @@ void render(void) {
 int main(void) {
   asm volatile("csrw mtvec, %0" ::"r"(isr));
   asm volatile("csrsi mstatus, 8");
+  sonido_iniciar();
 
   if (!scores_ready)
     score_load();
@@ -661,6 +675,7 @@ int main(void) {
 
   static uint32_t next_dbg = 0;
   for (;;) {
+    audio_servicio(); /* FIFO del I2S llena (64 ms por delante) */
     poll_held();
     int key = key_pop();
     if (key) {
@@ -669,5 +684,6 @@ int main(void) {
       handle_time();
     }
     render();
+    audio_servicio(); /* otra vez: render() puede tardar */
   }
 }

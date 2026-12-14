@@ -13,6 +13,7 @@
 // izquierdo, byte alto + 128). check_audio.py busca ahi SONIDO_beep completo.
 // =============================================================================
 module bench_audio;
+  initial begin $dumpfile("audio.fst"); $dumpvars(0,bench_audio); end
   localparam integer NCICLOS_MAX = 14_000_000;   // ~0.52 s a 27 MHz
   localparam integer CICLOS_BIT  = 469;          // 27 MHz / 57 600 baud = 468.75
 
@@ -28,7 +29,7 @@ module bench_audio;
   wire i2s_bclk, i2s_lrclk, i2s_sd;
   tri1 mouse_ps2_clk, mouse_ps2_dat, i2c_scl, i2c_sda, sio_sc;
 
-  SOC #(.UART_CLK_FREQ(27000000)) dut (
+  SOC #(.UART_CLK_FREQ(27000000)) cores (
       .clk(clk), .resetn(resetn), .LEDS(LEDS), .RXD(1'b1), .TXD(TXD),
       .LP_CLK(LP_CLK), .LATCH(LATCH), .NOE(NOE), .ROW(ROW), .RGB0(RGB0), .RGB1(RGB1),
       .spi_clk(spi_clk), .spi_mosi(spi_mosi), .spi_miso(spi_miso), .spi_cs_n(spi_cs_n),
@@ -43,7 +44,7 @@ module bench_audio;
   );
 
   // Modelo de la flash (bench_quark_flash.v): lee flash.hex del directorio actual
-  bench_spi_flash_model flash_model (
+  bench_spi_flash_model firmware (
       .CLK(spi_clk), .CS_N(spi_cs_n), .MOSI(spi_mosi), .MISO(spi_miso)
   );
 

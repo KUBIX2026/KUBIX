@@ -2,7 +2,7 @@
 //%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 module bram #(
    parameter ADDR_WIDTH = 10,
-   parameter WORDS      = (1 << ADDR_WIDTH),
+   parameter WORDS      = (1 << ADDR_WIDTH)
 )(
    input                       clk,
    input      [3:0]            wen,

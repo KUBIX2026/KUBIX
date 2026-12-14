@@ -1,0 +1,10 @@
+[treeopen] bench_audio.
+[treeopen] bench_audio.cores.
+@28
+bench_audio.resetn
+bench_audio.TXD
+bench_audio.i2s_bclk
+bench_audio.i2s_lrclk
+bench_audio.i2s_sd
+@22
+bench_audio.sh[31:0]

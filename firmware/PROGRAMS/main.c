@@ -317,13 +317,15 @@ static void enqueue_held(uint8_t cur) {
 }
 
 void __attribute__((interrupt)) isr(void) {
-  static uint8_t prev = 0;
+  static uint8_t prev_nes = 0;
+  static uint8_t prev_ps2 = 0;
   uint8_t nes_buttons = (uint8_t)(IO_IN(NES_DATA) & 0xFF);
   uint8_t ps2_buttons = (uint8_t)(IO_IN(PS2_DATA) & 0xFF);
 
   pong_set_controller_state(nes_buttons, ps2_buttons);
   tetris_set_controller_state(nes_buttons, ps2_buttons);
-  enqueue_rising(nes_buttons, &prev);
+  enqueue_rising(nes_buttons, &prev_nes);
+  enqueue_rising(ps2_buttons, &prev_ps2);
 }
 
 static int key_pop(void) {

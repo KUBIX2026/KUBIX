@@ -11,7 +11,8 @@ typedef enum {
   BTN_LEFT,
   BTN_UP,
   BTN_DOWN,
-  BTN_START
+  BTN_START,
+  BTN_SELECT /* NES: Select; teclado PS/2: barra espaciadora */
 } Buttons;
 
 #define LAYER_BG 0U
@@ -31,7 +32,10 @@ enum SCREEN screen = WATING;
 
 enum GAME { ROADF, TETRIS, BREAKOUT, SNAKE, SPACE_INVADERS, PONG };
 
-typedef enum { SINGLE = 0, MULTI, LOCAL, NUM_MODES } GameMode;
+/* SINGLE: 1 PLAYER. MULTI: 2 PLAYER en la misma pantalla (jugador 1 en el
+ * mando NES, jugador 2 en el teclado PS/2). Ya no hay multijugador entre
+ * consolas. */
+typedef enum { SINGLE = 0, MULTI, NUM_MODES } GameMode;
 
 enum GAME_STATUS {
   GAME_OK = 0,

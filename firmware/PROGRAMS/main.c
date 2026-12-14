@@ -1,3 +1,13 @@
+/* Pantallas auxiliares (las mismas de test/test_max7219.h y de las pruebas
+ * que estaban en este main):
+ *   - MAX7219 (include/max7219.h): matriz de 8x32 con los datos del juego.
+ *   - M5Stack Chain RGB (include/M5STACK.c): animaciones de 8x8 por UART.
+ *   - EEPROM AT24C256 (include/i2_eeprom.h): guarda los puntajes.
+ * Se definen antes de incluir los juegos para que la implementacion del
+ * MAX7219 quede en este archivo aunque los juegos incluyan su .h primero. */
+#define KUBIX_MAX7219_IMPLEMENTATION
+#define SCORES_USE_EEPROM
+
 #include "assets.c"
 #include "assets.h"
 #include "menu_assets.h"
@@ -12,20 +22,42 @@
 #include "games/spaceInvaders.h"
 #include "include/hub75.h"
 #include "include/text.h"
+#include "include/M5STACK.c"
+#include "include/max7219.h"
 #include <stdint.h>
 
 #ifdef SCORES_USE_EEPROM
 #include "include/i2_eeprom.h"
 #endif
 
+/* Reloj: la version de cycles() de LIBFEMTORV32 que se compila con el
+ * config.mk actual (cycles_32.c) toma el tamano del contador de un registro
+ * que KUBIX no tiene; lee 84 bits, suma vueltas de 2^20 que no existen y
+ * milliseconds() vuelve a ~0 a los 159 s: los juegos y la M5 se congelan.
+ * El contador de la CPU es de 64 bits, asi que se lee completo aqui. Al estar
+ * definida en este archivo, el enlazador ya no toma cycles_32.o de la
+ * libreria (no se cambia ni el config.mk ni la memoria). */
+uint64_t cycles(void) {
+  uint32_t hi, lo, hi2;
+  do {
+    asm volatile("rdcycleh %0" : "=r"(hi));
+    asm volatile("rdcycle %0" : "=r"(lo));
+    asm volatile("rdcycleh %0" : "=r"(hi2));
+  } while (hi != hi2);
+  return ((uint64_t)hi << 32) | lo;
+}
+
 #define SCORE_TOP_N 5
 #define SCORE_NAME_LEN 3
 #define SCORE_GAME_COUNT 3
+#define SCORE_MAX 99999u /* 5 cifras en la pantalla de puntajes */
 #define SCORE_EEPROM_MAGIC 0x53u
 #define SCORE_EEPROM_VERSION 1u
 #define SCORE_EEPROM_BASE 0x0000u
 #define SCORE_EEPROM_HEADER_SIZE 2u
 #define SCORE_EEPROM_ENTRY_SIZE 8u
+#define SCORE_EEPROM_GAME_SIZE (SCORE_TOP_N * SCORE_EEPROM_ENTRY_SIZE)
+#define SCORE_I2C_CLK_HZ 27000000u /* reloj de la CPU en la Tang Nano 9K */
 
 enum {
   SCORE_GAME_TETRIS = 0,
@@ -40,6 +72,8 @@ typedef struct {
 
 static ScoreEntry score_table[SCORE_GAME_COUNT][SCORE_TOP_N];
 static uint8_t scores_ready = 0;
+static uint8_t score_eeprom_ok = 0;     /* la EEPROM respondio al arrancar */
+static uint8_t score_header_ok = 0;     /* la EEPROM ya tiene la cabecera */
 static uint8_t showing_scores = 0;
 static uint8_t entering_score_name = 0;
 static uint8_t score_name_cursor = 0;
@@ -75,11 +109,12 @@ static void score_set_empty(void) {
     }
 }
 
-static uint32_t score_eeprom_offset(int game, int row) {
-  return SCORE_EEPROM_BASE + SCORE_EEPROM_HEADER_SIZE +
-         ((uint32_t)game * SCORE_TOP_N + (uint32_t)row) *
-             SCORE_EEPROM_ENTRY_SIZE;
-}
+#ifdef SCORES_USE_EEPROM
+/* Direccion de la primera entrada de cada juego (sin multiplicar). */
+static const uint16_t score_eeprom_game_base[SCORE_GAME_COUNT] = {
+    SCORE_EEPROM_BASE + SCORE_EEPROM_HEADER_SIZE,
+    SCORE_EEPROM_BASE + SCORE_EEPROM_HEADER_SIZE + SCORE_EEPROM_GAME_SIZE,
+    SCORE_EEPROM_BASE + SCORE_EEPROM_HEADER_SIZE + 2 * SCORE_EEPROM_GAME_SIZE};
 
 static void score_encode_entry(const ScoreEntry *entry, uint8_t bytes[8]) {
   bytes[0] = (uint8_t)entry->name[0];
@@ -92,46 +127,91 @@ static void score_encode_entry(const ScoreEntry *entry, uint8_t bytes[8]) {
   bytes[7] = 0;
 }
 
+/* Un nombre solo puede tener letras o '-' (una EEPROM nueva trae 0xFF). */
+static int score_valid_char(uint8_t c) {
+  return c == '-' || (c >= 'A' && c <= 'Z');
+}
+
 static void score_decode_entry(ScoreEntry *entry, const uint8_t bytes[8]) {
+  uint32_t score = ((uint32_t)bytes[3] << 24) | ((uint32_t)bytes[4] << 16) |
+                   ((uint32_t)bytes[5] << 8) | (uint32_t)bytes[6];
+  if (!score_valid_char(bytes[0]) || !score_valid_char(bytes[1]) ||
+      !score_valid_char(bytes[2]) || score > SCORE_MAX)
+    return; /* entrada danada: se queda vacia */
   entry->name[0] = (char)bytes[0];
   entry->name[1] = (char)bytes[1];
   entry->name[2] = (char)bytes[2];
-  entry->score = ((uint32_t)bytes[3] << 24) |
-                 ((uint32_t)bytes[4] << 16) |
-                 ((uint32_t)bytes[5] << 8) | (uint32_t)bytes[6];
+  entry->score = score;
 }
+#endif
 
 static void score_load(void) {
   score_set_empty();
+  score_eeprom_ok = 0;
+  score_header_ok = 0;
 #ifdef SCORES_USE_EEPROM
   uint8_t header[2];
-  if (i2c_init(27000000u) == HW_I2C_OK &&
-      eeprom_read_block(SCORE_EEPROM_BASE, header, sizeof(header)) == HW_I2C_OK &&
-      header[0] == SCORE_EEPROM_MAGIC && header[1] == SCORE_EEPROM_VERSION) {
-    uint8_t bytes[8];
-    for (int game = 0; game < SCORE_GAME_COUNT; game++)
-      for (int row = 0; row < SCORE_TOP_N; row++)
-        if (eeprom_read_block((uint16_t)score_eeprom_offset(game, row),
-                              bytes, sizeof(bytes)) == HW_I2C_OK)
-          score_decode_entry(&score_table[game][row], bytes);
+  if (i2c_init(SCORE_I2C_CLK_HZ) == HW_I2C_OK &&
+      eeprom_read_block(SCORE_EEPROM_BASE, header, sizeof(header)) ==
+          HW_I2C_OK) {
+    score_eeprom_ok = 1;
+    score_header_ok = header[0] == SCORE_EEPROM_MAGIC &&
+                      header[1] == SCORE_EEPROM_VERSION;
+    if (score_header_ok) {
+      uint8_t bytes[SCORE_EEPROM_ENTRY_SIZE];
+      for (int game = 0; game < SCORE_GAME_COUNT; game++) {
+        uint16_t addr = score_eeprom_game_base[game];
+        for (int row = 0; row < SCORE_TOP_N; row++) {
+          if (eeprom_read_block(addr, bytes, sizeof(bytes)) == HW_I2C_OK)
+            score_decode_entry(&score_table[game][row], bytes);
+          addr += SCORE_EEPROM_ENTRY_SIZE;
+        }
+      }
+    }
   }
 #endif
   scores_ready = 1;
 }
 
-static void score_save(void) {
+/* Guarda solo la tabla del juego que cambio, desde la fila nueva hacia abajo
+ * (la EEPROM se escribe byte a byte y cada byte tarda unos ms). La cabecera
+ * se escribe al final, una sola vez, cuando la EEPROM todavia no la tiene. */
+static void score_save(int game, int first_row) {
 #ifdef SCORES_USE_EEPROM
-  uint8_t header[2] = {SCORE_EEPROM_MAGIC, SCORE_EEPROM_VERSION};
-  uint8_t bytes[8];
-  if (eeprom_write_block(SCORE_EEPROM_BASE, header, sizeof(header)) != HW_I2C_OK)
+  if (!score_eeprom_ok)
     return;
-  for (int game = 0; game < SCORE_GAME_COUNT; game++)
-    for (int row = 0; row < SCORE_TOP_N; row++) {
+  uint8_t bytes[SCORE_EEPROM_ENTRY_SIZE];
+  int first = score_header_ok ? first_row : 0;
+  uint16_t addr = score_eeprom_game_base[game];
+  for (int row = 0; row < SCORE_TOP_N; row++) {
+    if (row >= first) {
       score_encode_entry(&score_table[game][row], bytes);
-      if (eeprom_write_block((uint16_t)score_eeprom_offset(game, row), bytes,
-                             sizeof(bytes)) != HW_I2C_OK)
+      if (eeprom_write_block(addr, bytes, sizeof(bytes)) != HW_I2C_OK)
         return;
     }
+    addr += SCORE_EEPROM_ENTRY_SIZE;
+  }
+  if (!score_header_ok) {
+    /* Sin cabecera las otras tablas tampoco estan: se escriben vacias. */
+    for (int other = 0; other < SCORE_GAME_COUNT; other++) {
+      if (other == game)
+        continue;
+      addr = score_eeprom_game_base[other];
+      for (int row = 0; row < SCORE_TOP_N; row++) {
+        score_encode_entry(&score_table[other][row], bytes);
+        if (eeprom_write_block(addr, bytes, sizeof(bytes)) != HW_I2C_OK)
+          return;
+        addr += SCORE_EEPROM_ENTRY_SIZE;
+      }
+    }
+    uint8_t header[2] = {SCORE_EEPROM_MAGIC, SCORE_EEPROM_VERSION};
+    if (eeprom_write_block(SCORE_EEPROM_BASE, header, sizeof(header)) ==
+        HW_I2C_OK)
+      score_header_ok = 1;
+  }
+#else
+  (void)game;
+  (void)first_row;
 #endif
 }
 
@@ -153,11 +233,13 @@ static void score_submit(int game, const char name[SCORE_NAME_LEN],
   for (int i = 0; i < SCORE_NAME_LEN; i++)
     score_table[game][row].name[i] = name[i];
   score_table[game][row].score = score;
-  score_save();
+  score_save(game, row);
 }
 
 static void score_append_fixed_number(char *text, uint32_t value) {
   static const uint32_t powers[5] = {10000, 1000, 100, 10, 1};
+  if (value > SCORE_MAX)
+    value = SCORE_MAX;
   for (int i = 0; i < 5; i++) {
     char digit = '0';
     while (value >= powers[i]) {
@@ -169,6 +251,7 @@ static void score_append_fixed_number(char *text, uint32_t value) {
   *text = 0;
 }
 
+/* Pantalla de puntajes: fondo negro y los 5 mejores ("AAA 00000"). */
 static void draw_score_screen(void) {
   int game = score_game_id(gameIndex);
   char line[11];
@@ -178,18 +261,18 @@ static void draw_score_screen(void) {
   fill_rect(LAYER_BG, 0, 0, 64, 64, COLOR_BLACK);
   if (game < 0)
     return;
-  for (int row = 0; row < SCORE_TOP_N; row++) {
-    int y = 5 + row * 11;
+  int y = 5;
+  for (int row = 0; row < SCORE_TOP_N; row++, y += 11) {
     line[0] = score_table[game][row].name[0];
     line[1] = score_table[game][row].name[1];
     line[2] = score_table[game][row].name[2];
     line[3] = ' ';
     score_append_fixed_number(&line[4], score_table[game][row].score);
     text_draw(LAYER_SPRITE, first_x, y, line, COLOR_WHITE, 1);
-    for (int i = 0; i < SCORE_NAME_LEN; i++)
+    int dash_x = first_x;
+    for (int i = 0; i < SCORE_NAME_LEN; i++, dash_x += FONT3X5_W + 1)
       if (line[i] == '-')
-        fill_rect(LAYER_SPRITE, first_x + i * (FONT3X5_W + 1), y + 2, 3, 1,
-                  COLOR_WHITE);
+        fill_rect(LAYER_SPRITE, dash_x, y + 2, 3, 1, COLOR_WHITE);
   }
 }
 
@@ -202,7 +285,7 @@ static void draw_score_name_entry(void) {
   text_draw_centered(LAYER_SPRITE, 8, "NAME", COLOR_WHITE, 1);
   text_draw_centered(LAYER_SPRITE, 27, line, COLOR_WHITE, 2);
   int name_x = (64 - font3x5_width(line) * 2) / 2;
-  fill_rect(LAYER_SPRITE, name_x + score_name_cursor * 8, 40, 6, 2,
+  fill_rect(LAYER_SPRITE, name_x + (score_name_cursor << 3), 40, 6, 2,
             COLOR_WHITE);
   text_draw_centered(LAYER_SPRITE, 50, "A OK B CANCEL", COLOR_WHITE, 1);
 }
@@ -233,7 +316,7 @@ static void prepare_game_score(void) {
       !game_score_value(gameIndex, &score) || !score_qualifies(game, score))
     return;
   pending_score_game = game;
-  pending_score_value = score;
+  pending_score_value = score > SCORE_MAX ? SCORE_MAX : score;
   pending_score_name[0] = 'A';
   pending_score_name[1] = 'A';
   pending_score_name[2] = 'A';
@@ -246,6 +329,7 @@ static void prepare_game_score(void) {
 #define QSIZE 16
 #define GAME_TICK_MS 20
 #define TETRIS_TICK_MS 20
+#define HELD_REPEAT_MS 40
 
 int bg_menu = 0;
 static uint8_t game_inited = 0;
@@ -271,9 +355,14 @@ uint8_t dirty = 1;
 static volatile uint8_t key_queue[QSIZE];
 static volatile uint8_t q_head = 0;
 static volatile uint8_t q_tail = 0;
+/* Ultimo estado de cada mando (1 = presionado). 2 PLAYER: NES = jugador 1,
+ * teclado PS/2 = jugador 2, igual que en Pong. */
+static volatile uint8_t nes_controller_state = 0;
+static volatile uint8_t ps2_controller_state = 0;
 
+/* Bits de NES_DATA y PS2_DATA: A, B, Select, Start, Up, Down, Left, Right. */
 static const uint8_t bit_to_key[BTN_COUNT] = {
-    BTN_A, BTN_B, 0, BTN_START, BTN_UP, BTN_DOWN, BTN_LEFT, BTN_RIGHT};
+    BTN_A, BTN_B, BTN_SELECT, BTN_START, BTN_UP, BTN_DOWN, BTN_LEFT, BTN_RIGHT};
 
 // Encola una tecla si hay sitio en la cola (descarta si esta llena).
 static void key_push(uint8_t key) {
@@ -284,8 +373,8 @@ static void key_push(uint8_t key) {
   }
 }
 
-// Los botones de accion siguen siendo eventos por flanco: una pulsacion de A,
-// B o Start no debe repetirse mientras se mantiene la tecla.
+// Cada pulsacion nueva (flanco de subida) es un evento. Asi un toque es una
+// sola tecla aunque el teclado PS/2 repita el aviso mientras se mantiene.
 static void enqueue_rising(uint8_t cur, uint8_t *prev) {
   uint8_t rising = cur & (uint8_t)~*prev;
   *prev = cur;
@@ -296,22 +385,28 @@ static void enqueue_rising(uint8_t cur, uint8_t *prev) {
   }
 }
 
-// Las direcciones se repiten mientras siguen presionadas. El periferico NES
-// genera una interrupcion periodica por lectura, por lo que esto implementa
-// el mismo auto-repeat que el teclado PS/2 de KUBIX sin cambiar GameOps.
+// Repite las direcciones presionadas (bits 4..7).
 static void enqueue_held(uint8_t cur) {
-  const uint8_t held_mask = (1u << 4) | (1u << 5) | (1u << 6) | (1u << 7);
   for (int i = 4; i < BTN_COUNT; i++) {
-    if ((cur & held_mask & (1u << i)) && bit_to_key[i])
+    if ((cur & (1u << i)) && bit_to_key[i])
       key_push(bit_to_key[i]);
   }
 }
 
+/* El NES avisa cuando cambian sus botones y el teclado PS/2 al presionar y
+ * luego cada cierto tiempo mientras se mantiene. Leer el registro apaga el
+ * aviso, por eso solo se leen aqui. */
 void __attribute__((interrupt)) isr(void) {
-  static uint8_t prev = 0;
-  uint8_t p = (uint8_t)(IO_IN(IO_BUTTONS) & 0xFF);
+  static uint8_t prev_nes = 0;
+  static uint8_t prev_ps2 = 0;
 
-  enqueue_rising(p, &prev);
+  uint8_t nes = (uint8_t)(*(volatile uint32_t *)NES_DATA & 0xFF);
+  nes_controller_state = nes;
+  enqueue_rising(nes, &prev_nes);
+
+  uint8_t ps2 = (uint8_t)(*(volatile uint32_t *)PS2_DATA & 0xFF);
+  ps2_controller_state = ps2;
+  enqueue_rising(ps2, &prev_ps2);
 }
 
 static int key_pop(void) {
@@ -322,17 +417,24 @@ static int key_pop(void) {
   return key;
 }
 
-/* Poll held directions in firmware instead of changing the NES RTL. */
+/* Dentro del juego las direcciones mantenidas se repiten cada 40 ms con el
+ * estado que guarda la interrupcion. Solo se repite lo que ya estaba
+ * presionado en la muestra anterior: un toque corto da una sola tecla. */
 static void poll_held(void) {
   static uint64_t next_repeat_ms = 0;
-  if (screen != GAME)
+  static uint8_t last_held = 0;
+  if (screen != GAME) {
+    last_held = 0;
     return;
+  }
 
   uint64_t now = milliseconds();
   if (now < next_repeat_ms)
     return;
-  next_repeat_ms = now + 40;
-  enqueue_held((uint8_t)(IO_IN(IO_BUTTONS) & 0xFF));
+  next_repeat_ms = now + HELD_REPEAT_MS;
+  uint8_t held = (uint8_t)((nes_controller_state | ps2_controller_state) & 0xF0);
+  enqueue_held(held & last_held);
+  last_held = held;
 }
 
 static const uint16_t *menu_asset_for(int index) {
@@ -344,17 +446,65 @@ static const uint16_t *menu_asset_for(int index) {
   }
 }
 
+/* --------------------- pantallas auxiliares (MAX y M5) -------------------- */
+static uint32_t aux_tetris_score = 0;
+
+/* Menus: la MAX7219 muestra KUBIX y la M5 se apaga. */
+static void aux_menu(void) {
+  kubix_led_menu();
+  pantallas_evento(PANT_APAGAR);
+}
+
+/* Partida nueva. Snake y Space Invaders arrancan su MAX7219 en su init; para
+ * Tetris lo hace main con el puntaje que ya publica tetris_get_score(). */
+static void aux_game_start(void) {
+  pantallas_evento(PANT_APAGAR);
+  if (gameIndex == TETRIS) {
+    aux_tetris_score = 0;
+    kubix_led_tetris_start(0);
+  }
+}
+
+static void aux_game_tick(void) {
+  if (gameIndex == TETRIS) {
+    uint32_t score = tetris_get_score();
+    if (score != aux_tetris_score) {
+      aux_tetris_score = score;
+      kubix_led_tetris_score(score);
+    }
+  }
+}
+
+/* Fin de partida: record (copa) o game over. Si el juego ya puso su final
+ * (Snake de 2 jugadores: ganador o empate) kubix_led_game_over no lo cambia. */
+static void aux_game_over(void) {
+  if (entering_score_name) {
+    max7219_show_event(MAX7219_EVT_RECORD, (uint32_t)milliseconds(), 0);
+    pantallas_evento(PANT_COPA);
+  } else {
+    kubix_led_game_over();
+  }
+}
+
 static void enter_screen(enum SCREEN next) {
   clearLayers();
+  enum SCREEN prev = screen;
   screen = next;
   bg_menu = 0;
   dirty = 1;
 
+  if ((next == WATING || next == GAMES_MENU || next == MODE_SELECTOR) &&
+      (prev == GAME || prev == PAUSE || prev == GAME_OVER))
+    aux_menu();
+
   if (next == GAME && !game_inited) {
+    if (gameIndex == SNAKE)
+      snake_set_best(score_table[SCORE_GAME_SNAKE][0].score);
     if (gameIndex >= 0 && gameIndex < GAMES_COUNT && games[gameIndex].init) {
       games[gameIndex].init(selectedMode);
     }
     game_inited = 1;
+    aux_game_start();
   }
 }
 
@@ -371,6 +521,7 @@ static void apply_game_status(int status) {
     if (gameIndex == TETRIS)
       tetris_restart_prompt = 0;
     prepare_game_score();
+    aux_game_over();
     game_inited = 0;
     enter_screen(GAME_OVER);
     break;
@@ -402,6 +553,13 @@ void update_index_pos(void) {
   old_sel_y = selector_y;
 }
 
+static void open_scores(void) {
+  if (score_game_id(gameIndex) >= 0) {
+    showing_scores = 1;
+    dirty = 1;
+  }
+}
+
 static void handle_key(int key) {
   switch (screen) {
   case WATING:
@@ -413,12 +571,14 @@ static void handle_key(int key) {
   case GAMES_MENU:
     switch (key) {
     case BTN_RIGHT:
-      gameIndex = (gameIndex + 1) % GAMES_COUNT;
+      if (++gameIndex >= GAMES_COUNT)
+        gameIndex = 0;
       cleanLayer(LAYER_BG);
       dirty = 1;
       break;
     case BTN_LEFT:
-      gameIndex = (gameIndex + GAMES_COUNT - 1) % GAMES_COUNT;
+      if (--gameIndex < 0)
+        gameIndex = GAMES_COUNT - 1;
       cleanLayer(LAYER_BG);
       dirty = 1;
       break;
@@ -435,7 +595,7 @@ static void handle_key(int key) {
 
   case MODE_SELECTOR:
     if (showing_scores) {
-      if (key == BTN_B || key == BTN_START) {
+      if (key == BTN_B || key == BTN_SELECT || key == BTN_START) {
         showing_scores = 0;
         clearLayers();
         bg_menu = 0;
@@ -445,18 +605,18 @@ static void handle_key(int key) {
     }
     switch (key) {
     case BTN_UP:
-      modeIndex = (modeIndex + NUM_MODES - 1) % NUM_MODES;
+      if (--modeIndex < 0)
+        modeIndex = NUM_MODES - 1;
       dirty = 1;
       break;
     case BTN_DOWN:
-      modeIndex = (modeIndex + 1) % NUM_MODES;
+      if (++modeIndex >= NUM_MODES)
+        modeIndex = 0;
       dirty = 1;
       break;
+    case BTN_SELECT: /* puntajes del juego (Start tambien, como antes) */
     case BTN_START:
-      if (score_game_id(gameIndex) >= 0) {
-        showing_scores = 1;
-        dirty = 1;
-      }
+      open_scores();
       break;
     case BTN_A:
       selectedMode = (GameMode)modeIndex;
@@ -565,8 +725,27 @@ static void handle_time(void) {
     return;
   next_ms = now + (gameIndex == TETRIS ? TETRIS_TICK_MS : GAME_TICK_MS);
 
+  /* 2 PLAYER: cada juego lee los dos mandos en cada tick, como Pong. */
+  if (selectedMode != SINGLE) {
+    uint8_t nes = nes_controller_state;
+    uint8_t ps2 = ps2_controller_state;
+    switch (gameIndex) {
+    case PONG:
+      pong_set_controller_state(nes, ps2);
+      break;
+    case SNAKE:
+      snake_set_controller_state(nes, ps2);
+      break;
+    case SPACE_INVADERS:
+      si_set_controller_state(nes, ps2);
+      break;
+    }
+  }
+
   dirty = 1;
   apply_game_status(games[gameIndex].tick());
+  if (screen == GAME)
+    aux_game_tick();
 }
 
 void render(void) {
@@ -594,8 +773,10 @@ void render(void) {
       draw_score_screen();
       break;
     }
-    /* Todos los menus usan las mismas filas que Pong. */
-    const int mode_row_y[NUM_MODES] = {32, 41, 50};
+    /* Filas de 1 PLAYER y 2 PLAYER; el texto de Tetris esta 4 px mas arriba. */
+    static const int8_t mode_row_y[NUM_MODES] = {32, 41};
+    static const int8_t tetris_row_y[NUM_MODES] = {28, 37};
+    const int8_t *rows = gameIndex == TETRIS ? tetris_row_y : mode_row_y;
     static int8_t old_arrow_y = 32;
 
     if (bg_menu == 0) {
@@ -605,12 +786,12 @@ void render(void) {
         cleanLayer(LAYER_BG);
         draw_background(menu_asset_for(gameIndex));
       }
-      old_arrow_y = mode_row_y[modeIndex];
+      old_arrow_y = rows[modeIndex];
       bg_menu = 1;
     }
 
-    move_sprite(5, old_arrow_y, 5, mode_row_y[modeIndex], 3, 5, selectArrow);
-    old_arrow_y = mode_row_y[modeIndex];
+    move_sprite(5, old_arrow_y, 5, rows[modeIndex], 3, 5, selectArrow);
+    old_arrow_y = rows[modeIndex];
     break;
   }
 
@@ -651,23 +832,24 @@ void render(void) {
 }
 
 int main(void) {
+  if (!scores_ready)
+    score_load(); /* antes de las interrupciones: la EEPROM tarda un poco */
+  kubix_led_init();
+
   asm volatile("csrw mtvec, %0" ::"r"(isr));
   asm volatile("csrsi mstatus, 8");
 
-  if (!scores_ready)
-    score_load();
   clearLayers();
   render();
 
-  static uint32_t next_dbg = 0;
   for (;;) {
     poll_held();
     int key = key_pop();
-    if (key) {
+    if (key)
       handle_key(key);
-    } else {
-      handle_time();
-    }
+    handle_time();
     render();
+    kubix_led_service();
+    pantallas_tick();
   }
 }
